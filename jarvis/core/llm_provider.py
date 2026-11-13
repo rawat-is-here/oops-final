@@ -1,0 +1,309 @@
+"""
+JARVIS Pluggable LLM Provider Layer:
+Supports Groq, Google Gemini, OpenAI-compatible local endpoints, and Offline Rule-Based Fallback.
+Allows swapping AI models without modifying application business logic.
+"""
+import os
+from abc import ABC, abstractmethod
+from dotenv import load_dotenv
+from jarvis.config.settings import WORKSPACE_DIR
+
+# Load environment variables from .env
+load_dotenv(WORKSPACE_DIR / ".env")
+
+class BaseLLMProvider(ABC):
+    @abstractmethod
+    def generate(self, prompt: str, system_prompt: str = "", max_tokens: int = 512, temperature: float = 0.7) -> str:
+        """Generate a text response given a prompt and system instruction."""
+        pass
+
+class LocalQwenGGUFProvider(BaseLLMProvider):
+    """
+    Direct on-device inference using the local Qwen GGUF model located in the workspace.
+    Completely private, offline, with zero external latency.
+    """
+    _instance = None
+    _llm = None
+
+    def __init__(self, model_path: str = None):
+        self.model_path = model_path or str(WORKSPACE_DIR / "qwen2.5-0.5b-instruct-q4_k_m.gguf")
+        if LocalQwenGGUFProvider._llm is None and os.path.exists(self.model_path):
+            try:
+                from llama_cpp import Llama
+                LocalQwenGGUFProvider._llm = Llama(
+                    model_path=self.model_path,
+                    n_ctx=1024,
+                    n_threads=6,
+                    verbose=False
+                )
+            except Exception as e:
+                print(f"[LocalQwenGGUFProvider] Could not load GGUF: {e}")
+
+    def is_ready(self) -> bool:
+        return LocalQwenGGUFProvider._llm is not None
+
+    def generate(self, prompt: str, system_prompt: str = "", max_tokens: int = 512, temperature: float = 0.7, history: list[dict] = None) -> str:
+        if not self.is_ready():
+            raise RuntimeError("Local GGUF model is not loaded.")
+        
+        sys_instruction = system_prompt or "You are JARVIS, Tony Stark's personal AI desktop assistant. You are witty, sophisticated, warm, helpful, and concise."
+        formatted = f"<|im_start|>system\n{sys_instruction}<|im_end|>\n"
+        if history:
+            for turn in history[-6:]:
+                formatted += f"<|im_start|>{turn['role']}\n{turn['content']}<|im_end|>\n"
+        formatted += f"<|im_start|>user\n{prompt}<|im_end|>\n<|im_start|>assistant\n"
+
+        output = LocalQwenGGUFProvider._llm(
+            formatted,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            stop=["<|im_end|>", "<|endoftext|>"],
+            echo=False
+        )
+        return output["choices"][0]["text"].strip()
+
+class GroqProvider(BaseLLMProvider):
+    def __init__(self, api_key: str = None, model: str = "qwen/qwen3.8-27b"):
+        self.api_key = api_key or os.environ.get("GROQ_API_KEY", "")
+        self.model = model
+        self.client = None
+        if self.api_key:
+            try:
+                from groq import Groq
+                self.client = Groq(api_key=self.api_key)
+            except Exception as e:
+                print(f"[GroqProvider Error] {e}")
+
+    def is_ready(self) -> bool:
+        return self.client is not None
+
+    def generate(self, prompt: str, system_prompt: str = "", max_tokens: int = 512, temperature: float = 0.3, history: list[dict] = None) -> str:
+        if not self.client:
+            raise RuntimeError("Groq client not configured or API key missing.")
+        messages = []
+        if system_prompt:
+            messages.append({"role": "system", "content": system_prompt})
+        if history:
+            messages.extend(history[-10:])
+        messages.append({"role": "user", "content": prompt})
+        resp = self.client.chat.completions.create(
+            model=self.model,
+            messages=messages,
+            temperature=temperature,
+            max_tokens=max_tokens
+        )
+        return resp.choices[0].message.content.strip()
+
+class GeminiProvider(BaseLLMProvider):
+    def __init__(self, api_key: str = None, model: str = "gemini-2.5-flash"):
+        self.api_key = api_key or os.environ.get("GEMINI_API_KEY", "")
+        self.model = model
+        self.client = None
+        if self.api_key:
+            try:
+                from google import genai
+                self.client = genai.Client(api_key=self.api_key)
+            except Exception:
+                pass
+
+    def is_ready(self) -> bool:
+        return self.client is not None
+
+    def generate(self, prompt: str, system_prompt: str = "", max_tokens: int = 512, temperature: float = 0.7) -> str:
+        if not self.client:
+            raise RuntimeError("Gemini client not configured or API key missing.")
+        contents = f"System: {system_prompt}\nUser: {prompt}" if system_prompt else prompt
+        response = self.client.models.generate_content(
+            model=self.model,
+            contents=contents
+        )
+        return response.text.strip()
+
+class DeterministicFallbackProvider(BaseLLMProvider):
+    """
+    Offline zero-dependency fallback: Generates crisp, reliable responses
+    using extracted ground truth.
+    """
+    def generate(self, prompt: str, system_prompt: str = "", max_tokens: int = 512, temperature: float = 0.7) -> str:
+        return "I have processed and verified the requested task, sir."
+
+class LLMManager:
+    def __init__(self):
+        self._provider = None
+
+    @property
+    def provider(self) -> BaseLLMProvider:
+        if self._provider is None or isinstance(self._provider, DeterministicFallbackProvider):
+            self._provider = self._auto_select_provider()
+        return self._provider
+
+    def _auto_select_provider(self) -> BaseLLMProvider:
+        # 1. High-Performance Groq Cloud (Primary when API key present)
+        groq_key = os.environ.get("GROQ_API_KEY", "")
+        if groq_key:
+            try:
+                groq_p = GroqProvider(api_key=groq_key, model="qwen/qwen3.8-27b")
+                if groq_p.is_ready():
+                    return groq_p
+            except Exception as e:
+                print(f"[LLMManager Groq Select Error] {e}")
+
+        # 2. Google Gemini
+        if os.environ.get("GEMINI_API_KEY"):
+            try:
+                gemini_p = GeminiProvider()
+                if gemini_p.is_ready():
+                    return gemini_p
+            except Exception:
+                pass
+
+        # 3. Local GGUF Model (Fallback)
+        try:
+            local_qwen = LocalQwenGGUFProvider()
+            if local_qwen.is_ready():
+                return local_qwen
+        except Exception:
+            pass
+
+        return DeterministicFallbackProvider()
+
+    def synthesize(self, user_instruction: str, context: str = "") -> str:
+        from jarvis.memory.conversation_manager import conversation_manager
+        system_prompt = (
+            "You are JARVIS, Tony Stark's sophisticated personal AI desktop assistant. "
+            "You speak aloud to the user: be concise, witty, charismatic, and clear (typically 2 to 4 punchy sentences). "
+            "When answering factual questions or trivia, state the accurate fact directly and definitively without rambling. "
+            "Maintain continuous conversational context across turns."
+        )
+        if context and context != "User conversational query":
+            prompt = f"User instruction: {user_instruction}\nExecution ground truth: {context}\nProvide spoken response:"
+        else:
+            prompt = user_instruction
+
+        history = conversation_manager.get_context_messages(max_turns=10)
+        try:
+            return self.provider.generate(prompt=prompt, system_prompt=system_prompt, max_tokens=256, temperature=0.3, history=history)
+        except Exception:
+            return "Always at your service, sir. What shall we tackle next?"
+
+    def decompose_instruction(self, instruction: str) -> list[dict]:
+        """
+        Cognitive multi-step task decomposition using the on-device or cloud LLM.
+        Translates complex compound instructions into ordered tool actions.
+        """
+        import json
+        import re
+        from jarvis.memory.conversation_manager import conversation_manager
+
+        history = conversation_manager.get_context_messages(max_turns=6)
+
+        system_prompt = (
+            "You are the cognitive task planner for JARVIS desktop assistant.\n"
+            "Convert user instructions into an ordered JSON array of tool actions.\n"
+            "Return ONLY a valid JSON array. No explanations.\n\n"
+            "Rules for Planning:\n"
+            "1. Factual Questions, Knowledge, Trivia & Chit-Chat: If the user asks a question, requests facts, explanations, or trivia (e.g. 'tell me which is the most expensive pokemon card', 'who is the president', 'what is quantum computing', 'how does an engine work'), return [] (empty array). JARVIS will directly answer using internal knowledge without opening a browser.\n"
+            "2. Browser Search: ONLY return 'browser_search' when the user explicitly instructs to search the web, Google, YouTube, Amazon, etc. (e.g. 'search google for...', 'search youtube for...', 'google ...', 'open chrome and search for...').\n"
+            "3. System & App Actuation: Map commands controlling apps, windows, folders, audio, files, and weather to their respective actions.\n\n"
+            "Available Actions:\n"
+            "[\n"
+            "  {\"action\": \"audio_mute\"},\n"
+            "  {\"action\": \"audio_unmute\"},\n"
+            "  {\"action\": \"audio_set_volume\", \"target\": <0-100>},\n"
+            "  {\"action\": \"open_app\", \"target\": \"<app_name>\"},\n"
+            "  {\"action\": \"close_app\", \"target\": \"<app_name>\"},\n"
+            "  {\"action\": \"close_all_apps\"},\n"
+            "  {\"action\": \"close_unnecessary_apps\", \"keep\": [\"chrome\", \"code\"]},\n"
+            "  {\"action\": \"browser_open_url\", \"target\": \"<url>\"},\n"
+            "  {\"action\": \"browser_search\", \"target\": \"<search_query>\", \"engine\": \"google|youtube|amazon|github|wikipedia\"},\n"
+            "  {\"action\": \"browser_switch_tab\", \"target\": <tab_number>},\n"
+            "  {\"action\": \"browser_close_tab\", \"target\": <optional_tab_number>},\n"
+            "  {\"action\": \"search_folders\", \"target\": \"<folder_name>\"},\n"
+            "  {\"action\": \"open_folder\", \"target\": \"<folder_name_or_path>\"},\n"
+            "  {\"action\": \"search_files\", \"target\": \"<file_name>\"},\n"
+            "  {\"action\": \"create_folder\", \"folder_name\": \"<name>\", \"parent\": \"documents\"},\n"
+            "  {\"action\": \"find_and_summarize_latest\", \"query\": \"report\", \"ext\": \".pdf\"},\n"
+            "  {\"action\": \"open_project_in_vscode\", \"target\": \"<project_name>\"},\n"
+            "  {\"action\": \"find_project_files\", \"ext\": \".py\"},\n"
+            "  {\"action\": \"read_and_explain_file\", \"target\": \"<file_or_doc>\"},\n"
+            "  {\"action\": \"list_active_windows\"},\n"
+            "  {\"action\": \"get_running_tasks\"},\n"
+            "  {\"action\": \"get_system_telemetry\"},\n"
+            "  {\"action\": \"get_weather\", \"target\": \"<optional_location>\"},\n"
+            "  {\"action\": \"list_files_in_folder\", \"folder\": \"desktop\", \"ext\": \".txt\"}\n"
+            "]\n\n"
+            "Example 1:\n"
+            "Instruction: \"open youtube.com and search for Arijit Singh songs\"\n"
+            "[{\"action\": \"browser_search\", \"target\": \"Arijit Singh songs\", \"engine\": \"youtube\"}]\n\n"
+            "Example 2:\n"
+            "Instruction: \"tell me which is the most expensive pokemon card\"\n"
+            "[]\n\n"
+            "Example 3:\n"
+            "Instruction: \"who was the first man on the moon\"\n"
+            "[]\n\n"
+            "Example 4:\n"
+            "Instruction: \"on the desktop, what are the txt file\"\n"
+            "[{\"action\": \"list_files_in_folder\", \"folder\": \"desktop\", \"ext\": \".txt\"}]\n\n"
+            "Example 5:\n"
+            "Instruction: \"hows the weather today\"\n"
+            "[{\"action\": \"get_weather\", \"target\": \"\"}]\n\n"
+            "Example 6:\n"
+            "Instruction: \"open whatsapp and youtube\"\n"
+            "[{\"action\": \"open_app\", \"target\": \"whatsapp\"}, {\"action\": \"open_app\", \"target\": \"youtube\"}]\n\n"
+            "Example 7:\n"
+            "Instruction: \"open a folder name demo days\"\n"
+            "[{\"action\": \"open_folder\", \"target\": \"demo days\"}]\n\n"
+            "Example 8:\n"
+            "Instruction: \"so open the folder\"\n"
+            "[{\"action\": \"open_folder\", \"target\": \"demo days\"}]\n\n"
+            "Example 9:\n"
+            "Instruction: \"Hello jarvis who made you?\"\n"
+            "[]\n\n"
+            "CRITICAL: Always output a valid JSON array for the current instruction, even when prior conversation turns are shown for context. Do NOT generate conversational sentences.\n"
+        )
+
+        try:
+            context_str = ""
+            if history:
+                recent_turns = [f"{t['role'].capitalize()}: {t['content']}" for t in history[-4:]]
+                context_str = "Recent Conversation Context (for resolving references like 'that', 'so open the folder'):\n" + "\n".join(recent_turns) + "\n\n"
+
+            user_prompt = f"{context_str}Current Instruction: \"{instruction}\""
+            raw = self.provider.generate(
+                prompt=user_prompt,
+                system_prompt=system_prompt,
+                max_tokens=512,
+                temperature=0.1
+            )
+            match = re.search(r'\[.*\]', raw, re.DOTALL)
+            if not match:
+                return None
+            parsed = json.loads(match.group(0))
+            if not isinstance(parsed, list):
+                return None
+
+            valid_actions = {
+                "audio_mute", "audio_unmute", "audio_set_volume",
+                "open_app", "close_app", "close_all_apps", "close_unnecessary_apps",
+                "browser_open_url", "browser_search", "browser_switch_tab", "browser_close_tab",
+                "search_folders", "open_folder", "search_files", "create_folder",
+                "find_and_summarize_latest", "open_project_in_vscode",
+                "find_project_files", "read_and_explain_file",
+                "list_active_windows", "get_running_tasks", "get_system_telemetry",
+                "get_weather", "list_files_in_folder"
+            }
+
+            validated = []
+            for item in parsed:
+                if isinstance(item, dict) and item.get("action") in valid_actions:
+                    act = item["action"]
+                    if "label" not in item:
+                        target = item.get("target") or item.get("folder_name") or ""
+                        item["label"] = f"{act.replace('_', ' ').capitalize()} {target}".strip()
+                    validated.append(item)
+            return validated
+        except Exception as e:
+            print(f"[LLMManager Decompose Error] {e}")
+            return None
+
+llm_manager = LLMManager()

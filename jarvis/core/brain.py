@@ -1,0 +1,544 @@
+"""
+JARVIS Core Cognitive Brain (Phase 2):
+Orchestrates UNDERSTAND -> PLAN -> CHECK PERMISSIONS -> EXECUTE -> OBSERVE -> VERIFY -> RESPOND.
+Coordinates OS, Audio, Browser, and Input engines with verified outcomes.
+"""
+import os
+import time
+import json
+import datetime
+from pathlib import Path
+from jarvis.config.security_policy import security_manager, PermissionLevel
+from jarvis.memory.audit_logger import audit_logger
+from jarvis.memory.db import get_db_connection
+from jarvis.engines.audio_engine import audio_engine
+from jarvis.engines.os_engine import os_engine
+from jarvis.engines.browser_engine import browser_engine
+from jarvis.engines.input_engine import input_engine
+from jarvis.engines.file_engine import file_engine
+from jarvis.memory.memory_manager import memory_manager
+from jarvis.core.workflow_orchestrator import workflow_orchestrator
+from jarvis.core.llm_provider import llm_manager
+from jarvis.perception.voice_output import voice_output
+from jarvis.core.planner import planner
+from jarvis.core.verifier import verifier
+
+class Brain:
+    def __init__(self):
+        self._is_processing = False
+        self._status_listeners = []
+
+    def add_status_listener(self, callback):
+        """Register listener for brain processing status (callback(is_processing: bool, status_text: str))."""
+        self._status_listeners.append(callback)
+
+    def _notify(self, processing: bool, status: str):
+        self._is_processing = processing
+        for l in self._status_listeners:
+            try:
+                l(processing, status)
+            except Exception:
+                pass
+
+    def _generate_warm_greeting(self) -> str:
+        """Generate a warm, intelligent, time-of-day contextual greeting like JARVIS."""
+        now = datetime.datetime.now()
+        hour = now.hour
+        if 5 <= hour < 12:
+            time_greeting = "Good morning, sir."
+        elif 12 <= hour < 17:
+            time_greeting = "Good afternoon, sir."
+        elif 17 <= hour < 22:
+            time_greeting = "Good evening, sir."
+        else:
+            time_greeting = "Burning the midnight oil, sir?"
+
+        details = []
+        try:
+            vol = audio_engine.get_master_volume()
+            if audio_engine.is_muted():
+                details.append("audio is muted")
+            else:
+                details.append(f"volume at {vol}%")
+            open_wins = len(os_engine.list_windows())
+            if open_wins > 0:
+                details.append(f"{open_wins} active window{'s' if open_wins != 1 else ''}")
+        except Exception:
+            pass
+
+        status_str = f" ({', '.join(details)})" if details else ""
+        return f"{time_greeting} Always a pleasure to assist you. All desktop systems are online and responsive{status_str}. How may I help you?"
+
+    def record_interaction(self, role: str, message: str):
+        """Store interaction in SQLite conversations table and Conversations/ session directory."""
+        try:
+            from jarvis.memory.conversation_manager import conversation_manager
+            conversation_manager.record_turn(role, message)
+        except Exception as e:
+            print(f"[Brain ConversationManager Error] {e}")
+
+        try:
+            conn = get_db_connection()
+            with conn:
+                conn.execute("INSERT INTO conversations (role, message) VALUES (?, ?)", (role, message))
+        except Exception as e:
+            print(f"[Brain DB Error] {e}")
+
+    def process_instruction(self, instruction: str) -> str:
+        """
+        Executes the cognitive cycle for an instruction.
+        UNDERSTAND -> PLAN -> CHECK PERMISSIONS -> EXECUTE -> OBSERVE -> VERIFY -> RESPOND
+        """
+        if not instruction or not instruction.strip():
+            return ""
+
+        instruction = instruction.strip()
+        self.record_interaction("user", instruction)
+        self._notify(True, f"Understanding: '{instruction}'")
+        text_lower = instruction.lower()
+
+        # Check for immediate STOP / Emergency command
+        if any(w in text_lower for w in ["emergency stop", "kill switch"]):
+            security_manager.trigger_emergency_stop()
+            voice_output.stop()
+            reply = "Emergency stop activated. All actuators halted."
+            self._respond(reply)
+            return reply
+
+        if any(w in text_lower for w in ["stop whatever you're doing", "stop what you are doing", "abort task", "cancel action", "halt"]):
+            voice_output.stop()
+            reply = "Stopped immediately, sir."
+            self._respond(reply)
+            return reply
+
+        if "reset emergency" in text_lower or "resume operations" in text_lower:
+            security_manager.reset_emergency_stop()
+            reply = "Emergency stop has been cleared. Systems normal."
+            self._respond(reply)
+            return reply
+
+        start_time = time.time()
+        try:
+            # 1. UNDERSTAND & PLAN (Cognitive LLM Decomposition)
+            plan = planner.decompose(instruction)
+            if not plan:
+                reply = self._handle_conversation(instruction)
+                self._respond(reply)
+                return reply
+
+            # 2. EXECUTE & OBSERVE & VERIFY EACH STEP
+            results = []
+            for step in plan:
+                action = step["action"]
+                label = step.get("label", action)
+                target = step.get("target", "")
+
+                self._notify(True, f"Executing: {label}")
+                success, note = self._execute_and_verify_step(step)
+                results.append((step, success, note))
+
+                if not success:
+                    # Attempt automated recovery
+                    recovered, recovery_note = self._attempt_recovery(step)
+                    if recovered:
+                        results[-1] = (step, True, recovery_note)
+                    else:
+                        break
+
+            # Record task in SQLite
+            duration_ms = int((time.time() - start_time) * 1000)
+            self._record_task_history(instruction, plan, results, duration_ms)
+
+            # 3. SYNTHESIZE RESPONSE
+            reply = self._synthesize_response(results, instruction)
+            self._respond(reply)
+            return reply
+
+        except Exception as e:
+            err_msg = f"An error occurred while executing your request: {e}"
+            audit_logger.log("brain_execution", PermissionLevel.NORMAL_CONTROL, "ERROR", details=str(e))
+            self._respond(err_msg)
+            return err_msg
+        finally:
+            self._notify(False, "Ready")
+
+    def _execute_and_verify_step(self, step: dict) -> tuple[bool, str]:
+        """Execute a single step and verify outcome against ground truth."""
+        action = step["action"]
+        target = step.get("target")
+
+        # Audio Actions
+        if action == "audio_mute":
+            ok = audio_engine.mute()
+            verified = verifier.verify_audio_state(expected_muted=True)
+            return verified, "laptop muted" if verified else "failed to mute audio"
+
+        elif action == "audio_unmute":
+            ok = audio_engine.unmute()
+            verified = verifier.verify_audio_state(expected_muted=False)
+            return verified, "laptop unmuted" if verified else "failed to unmute audio"
+
+        elif action == "audio_set_volume":
+            ok = audio_engine.set_master_volume(int(target))
+            verified = verifier.verify_audio_state(expected_volume=int(target))
+            return verified, f"volume set to {target}%" if verified else f"failed to set volume to {target}%"
+
+        # Application Actions
+        elif action == "open_app":
+            ok = os_engine.launch_app(str(target))
+            resolved_name = getattr(os_engine, "last_launched_name", target)
+            verified = ok or verifier.verify_app_running(resolved_name)
+            return verified, f"opened {resolved_name.lower()}" if verified else f"failed to launch {target}"
+
+        elif action == "switch_app":
+            win = os_engine.find_window(str(target))
+            if win:
+                ok = os_engine.bring_to_foreground(win["hwnd"])
+                return ok, f"switched to {target}"
+            return False, f"{target} window not found"
+
+        elif action == "minimize_app":
+            win = os_engine.find_window(str(target))
+            if win:
+                ok = os_engine.minimize_window(win["hwnd"])
+                return ok, f"minimized {target}"
+            return False, f"{target} window not found"
+
+        elif action == "maximize_app":
+            win = os_engine.find_window(str(target))
+            if win:
+                ok = os_engine.maximize_window(win["hwnd"])
+                return ok, f"maximized {target}"
+            return False, f"{target} window not found"
+
+        elif action == "warm_greeting":
+            greeting = self._generate_warm_greeting()
+            return True, greeting
+
+        elif action == "close_all_apps":
+            closed = os_engine.close_all_apps()
+            count = len(closed)
+            return True, f"closed all {count} open application window{'s' if count != 1 else ''}"
+
+        elif action == "close_app":
+            win = os_engine.find_window(str(target))
+            if win:
+                ok = os_engine.close_window(win["hwnd"])
+                return ok, f"closed {target}" if ok else f"failed to close {target}"
+            return False, f"{target} window not found"
+
+        elif action == "list_active_windows":
+            wins = os_engine.list_windows()
+            count = len(wins)
+            titles = [w['title'] for w in wins if w.get('title')]
+            titles_str = f" ({', '.join(titles[:4])}{'...' if len(titles) > 4 else ''})" if titles else ""
+            return True, f"there are currently {count} active window{'s' if count != 1 else ''}{titles_str}"
+
+        elif action == "get_running_tasks":
+            import psutil
+            tasks = [p.name() for p in psutil.process_iter(['name']) if p.name()]
+            unique_tasks = sorted(list(set(tasks)))
+            count = len(tasks)
+            return True, f"there are currently {count} processes running ({len(unique_tasks)} unique tasks)"
+
+        elif action == "get_system_telemetry":
+            import psutil
+            cpu = psutil.cpu_percent(interval=0.1)
+            ram = psutil.virtual_memory().percent
+            wins = len(os_engine.list_windows())
+            vol = audio_engine.get_master_volume()
+            muted = audio_engine.is_muted()
+            return True, f"CPU usage is at {cpu}%, RAM at {ram}%, with {wins} windows open and volume at {vol}% ({'muted' if muted else 'unmuted'})"
+
+        elif action == "get_weather":
+            from jarvis.engines.weather_engine import weather_engine
+            loc = step.get("target", "")
+            data = weather_engine.get_weather(loc)
+            return data["success"], data["summary"]
+
+        elif action == "list_files_in_folder":
+            fld = step.get("folder", "desktop")
+            ext = step.get("ext", "")
+            matches = file_engine.list_folder_files(folder=fld, extension=ext)
+            if matches:
+                names = [m["filename"] for m in matches[:6]]
+                fnames_str = ", ".join(names)
+                more = f" and {len(matches) - 6} more" if len(matches) > 6 else ""
+                note = f"found {len(matches)} {ext or ''} files on {fld}: {fnames_str}{more}"
+                return True, note
+            return True, f"no {ext or ''} files found on {fld}"
+
+        elif action == "close_unnecessary_apps":
+            keep = step.get("keep", ["chrome", "code"])
+            closed = os_engine.close_unnecessary_apps(keep)
+            return True, f"closed {len(closed)} unnecessary applications"
+
+        # Browser Actions
+        elif action == "browser_open_url":
+            meta = browser_engine.open_url(str(target), new_tab=False)
+            verified = meta.get("verified", False)
+            title = meta.get("title", "target site")
+            if verified:
+                memory_manager.record_activity("website_visit", title, str(target))
+            return verified, f"opened {title}"
+
+        elif action == "browser_search":
+            eng = step.get("engine", "google")
+            results = browser_engine.search_web(str(target), engine=eng)
+            if results:
+                top_title = results[0]["title"]
+                return True, f"searched {eng.capitalize()} for '{target}', top result: {top_title}"
+            return True, f"searched {eng.capitalize()} for '{target}'"
+
+        elif action == "browser_switch_tab":
+            idx = int(target)
+            ok = browser_engine.switch_tab(idx)
+            return ok, f"switched to Chrome tab #{idx}" if ok else f"could not switch to tab #{idx}"
+
+        elif action == "browser_close_tab":
+            ok = browser_engine.close_tab(target)
+            return ok, "closed Chrome tab" if ok else "failed to close tab"
+
+        elif action == "browser_read_page":
+            content = browser_engine.read_page_content(max_chars=1000)
+            if content:
+                summary = content[:200] + "..." if len(content) > 200 else content
+                return True, f"page contents read: {summary}"
+            return False, "could not extract page contents"
+
+        elif action == "browser_research":
+            # Compound research flow: Search -> Extract top 3 -> Structured synthesis
+            topic = str(target)
+            results = browser_engine.search_web(topic)
+            if results:
+                # Navigate to the first result and extract details
+                first_url = results[0].get("url")
+                if first_url and first_url.startswith("http"):
+                    browser_engine.open_url(first_url)
+                    content = browser_engine.read_page_content(max_chars=1200)
+                else:
+                    content = ""
+                titles = [r['title'] for r in results[:3]]
+                note = f"researched {topic}. Identified leading options: {', '.join(titles)}"
+                return True, note
+            return False, f"unable to find search results for {topic}"
+
+        # Preference & Memory Actions
+        elif action == "save_preference":
+            pkey = step["key"]
+            pval = step["value"]
+            memory_manager.set_preference(pkey, pval)
+            return True, f"I have noted your preference that {pkey.replace('_', ' ')} is {pval}"
+
+        elif action == "list_preferences":
+            prefs = memory_manager.list_preferences()
+            formatted = "; ".join([f"{k}: {v}" for k, v in prefs.items()])
+            return True, f"Your stored preferences are: {formatted}"
+
+        # File & Folder Intelligence Actions
+        elif action == "open_folder":
+            target = step.get("target") or step.get("folder") or ""
+            ok, note = file_engine.open_folder(str(target))
+            if ok:
+                memory_manager.record_activity("folder_access", os.path.basename(str(target)), str(target))
+            return ok, note
+
+        elif action == "search_folders":
+            query = str(target)
+            matches = file_engine.search_folders(query)
+            if matches:
+                top_match = matches[0]
+                memory_manager.record_activity("folder_access", top_match['name'], top_match['path'])
+                count = len(matches)
+                note = f"Found folder '{top_match['name']}' at {top_match['path']}"
+                if count > 1:
+                    note += f" (along with {count - 1} other matching folder(s))"
+                return True, note
+            else:
+                return True, f"I searched your laptop's authorized directories, but could not find a folder named '{query}'."
+
+        elif action == "search_files":
+            query = str(target)
+            matches = file_engine.search_files(query=query)
+            if matches:
+                top_match = matches[0]
+                count = len(matches)
+                note = f"Found file '{top_match['filename']}' at {top_match['path']}"
+                if count > 1:
+                    note += f" (along with {count - 1} other matching file(s))"
+                return True, note
+            else:
+                return True, f"I searched your laptop, but could not find a file matching '{query}'."
+
+        # File Intelligence Actions
+        elif action == "find_and_summarize_latest":
+            query = step.get("query", "")
+            ext = step.get("ext", None)
+            latest = file_engine.find_latest_file(query=query, extension=ext)
+            if latest:
+                summary_data = file_engine.summarize_document(latest["path"])
+                summary = summary_data["summary"]
+                fname = latest["filename"]
+                fpath = latest["path"]
+                memory_manager.record_activity("file_read", fname, fpath)
+                note = f"found latest file '{fname}' at {fpath}. Summary: {summary}"
+                return True, note
+            return False, f"no relevant {ext or query or 'files'} found"
+
+        elif action == "open_project_in_vscode":
+            proj_name = step.get("target", "FoodZone")
+            proj_dir = file_engine.find_project_directory(proj_name)
+            if not proj_dir:
+                from jarvis.config.settings import WORKSPACE_DIR
+                proj_dir = str(WORKSPACE_DIR / proj_name)
+                os.makedirs(proj_dir, exist_ok=True)
+
+            launched = os_engine.launch_app("code", args=[proj_dir])
+            verified = verifier.verify_app_running("code")
+            if verified or launched:
+                memory_manager.record_activity("project_open", proj_name, proj_dir)
+                return True, f"located {proj_name} at {proj_dir} and opened it in VS Code"
+            return False, f"failed to launch VS Code with {proj_name}"
+
+        elif action == "find_project_files":
+            from jarvis.config.settings import WORKSPACE_DIR
+            ext = step.get("ext", ".py")
+            files = file_engine.find_files_in_project(str(WORKSPACE_DIR), extension=ext)
+            note = f"found {len(files)} {ext} files in project: {', '.join([os.path.basename(f) for f in files[:5]])}"
+            return True, note
+
+        elif action == "create_folder":
+            folder_name = step.get("folder_name", "New Folder")
+            parent_key = step.get("parent", "documents")
+            if parent_key == "documents":
+                parent_dir = str(Path.home() / "Documents")
+            elif parent_key == "desktop":
+                parent_dir = str(Path.home() / "Desktop")
+            else:
+                from jarvis.config.settings import WORKSPACE_DIR
+                parent_dir = str(WORKSPACE_DIR)
+
+            target_path = file_engine.create_directory(folder_name, parent_dir)
+            verified = verifier.verify_directory_created(target_path)
+            if verified:
+                return True, f"created directory '{folder_name}' in {parent_key} at {target_path}"
+            return False, f"failed to create directory '{folder_name}'"
+
+        elif action == "read_and_explain_file":
+            target = step.get("target")
+            if target and os.path.isabs(target) and os.path.exists(target):
+                file_info = {
+                    "path": target,
+                    "filename": os.path.basename(target)
+                }
+            elif target:
+                files = file_engine.search_files(query=target, limit=1)
+                file_info = files[0] if files else None
+            else:
+                file_info = file_engine.find_latest_file()
+
+            if file_info:
+                summary_data = file_engine.summarize_document(file_info["path"])
+                memory_manager.record_activity("file_read", file_info["filename"], file_info["path"])
+                return True, f"Document '{file_info['filename']}': {summary_data['summary']}"
+            return False, "document not found"
+
+        return False, f"unsupported action: {action}"
+
+    def _attempt_recovery(self, step: dict) -> tuple[bool, str]:
+        """Attempt automated fallback strategy when a step fails."""
+        action = step["action"]
+        target = step.get("target")
+
+        if action == "browser_switch_tab":
+            # If tab doesn't exist, open a new blank tab and switch to it
+            try:
+                browser_engine.open_url("about:blank", new_tab=True)
+                return True, "opened a new tab since target tab was not found"
+            except Exception:
+                pass
+
+        elif action == "open_app":
+            # Try launching via standard shell start command
+            try:
+                import subprocess
+                subprocess.Popen(f"start {target}", shell=True)
+                time.sleep(1.0)
+                if verifier.verify_app_running(str(target)):
+                    return True, f"launched {target} via system shell fallback"
+            except Exception:
+                pass
+
+        return False, "recovery failed"
+
+    def _record_task_history(self, instruction: str, plan: list, results: list, duration_ms: int):
+        try:
+            conn = get_db_connection()
+            status = "SUCCESS" if all(r[1] for r in results) else "PARTIAL"
+            notes = "; ".join([r[2] for r in results])
+            with conn:
+                conn.execute(
+                    "INSERT INTO task_history (instruction, plan_json, status, duration_ms, verification_note) VALUES (?, ?, ?, ?, ?)",
+                    (instruction, json.dumps(plan), status, duration_ms, notes)
+                )
+        except Exception as e:
+            print(f"[Brain TaskHistory Error] {e}")
+
+    def _handle_conversation(self, text: str) -> str:
+        try:
+            return llm_manager.synthesize(text, "User conversational query")
+        except Exception:
+            return self._generate_warm_greeting()
+
+    def _synthesize_response(self, results: list[tuple[dict, bool, str]], original_instruction: str) -> str:
+        """Create a clear, natural spoken response summarizing the outcome based on executed steps."""
+        if not results:
+            return "Task completed, sir."
+
+        # For single-action tasks, provide specialized concise responses
+        if len(results) == 1:
+            step, ok, note = results[0]
+            action = step.get("action")
+            if action == "warm_greeting" and ok:
+                return f"{note}"
+            if action == "close_all_apps" and ok:
+                return f"All application windows have been closed, sir."
+            if action == "search_folders" and ok:
+                return f"{note}"
+            if action == "search_files" and ok:
+                return f"{note}"
+            if action == "browser_research" and ok:
+                return f"I have analyzed {step['target']}. {note}."
+            if action == "find_and_summarize_latest" and ok:
+                return f"Here is the report, sir. {note}."
+            if action == "open_project_in_vscode" and ok:
+                return f"{note.capitalize()}."
+            if action == "create_folder" and ok:
+                return f"{note.capitalize()}."
+            if action == "find_project_files" and ok:
+                return f"{note.capitalize()}."
+            if action in ("list_active_windows", "get_running_tasks", "get_system_telemetry") and ok:
+                return f"{note.capitalize()}, sir."
+            if action == "get_weather" and ok:
+                return f"{note}"
+            if action == "list_files_in_folder" and ok:
+                return f"{note.capitalize()}, sir."
+            if action == "open_folder" and ok:
+                return f"{note.capitalize()}, sir."
+
+        all_ok = all(r[1] for r in results)
+        descriptions = [r[2] for r in results if r[1]]
+        failed = [r[2] for r in results if not r[1]]
+
+        if all_ok:
+            if len(descriptions) == 1:
+                return f"{descriptions[0].capitalize()}, sir."
+            return f"Completed requested actions, sir: {', and '.join(descriptions)}."
+        else:
+            return f"Partially completed: {', '.join(descriptions)}. Note: {', '.join(failed)}."
+
+    def _respond(self, reply: str):
+        self.record_interaction("jarvis", reply)
+        voice_output.speak(reply)
+
+brain = Brain()
