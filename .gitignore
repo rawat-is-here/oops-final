@@ -2,6 +2,8 @@
 *.db
 *.db-wal
 *.db-shm
+jarvis/data/chrome_user_data/
+jarvis/data/*.db
 __pycache__/
 *.pyc
 .pytest_cache/
