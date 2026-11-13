@@ -96,6 +96,95 @@ class Planner:
         # DETERMINISTIC INTENT RESOLVER & OFFLINE ENGINE
         # Catches explicit actions if LLM is offline, returns [], or hallucinates
         # -------------------------------------------------------------
+        # -------------------------------------------------------------
+        # Communication & Messaging Actions (WhatsApp, Telegram, Email)
+        # -------------------------------------------------------------
+        # 1. WhatsApp Messaging: "open whatsapp and write Hi to Tejas", "open whatsapp and message Tejas"
+        if "whatsapp" in text and any(w in text for w in ("write", "send", "text", "message", "type", "chat")):
+            contact = ""
+            msg = ""
+            m0 = re.search(r'open\s+whatsapp\s+and\s+(?:message|text|chat\s+with|write\s+to)\s+([a-zA-Z0-9_\s]+?)(?:\s+(?:saying\s+|that\s+)?(.*))?$', instruction, re.I)
+            if m0:
+                contact, msg = m0.group(1).strip(), (m0.group(2).strip() if m0.group(2) else "")
+            else:
+                m1 = re.search(r'open\s+whatsapp\s+and\s+(?:write|text|send|type)\s+(.*?)\s+to\s+([a-zA-Z0-9_\s]+)$', instruction, re.I)
+                if m1:
+                    msg, contact = m1.group(1).strip(), m1.group(2).strip()
+                else:
+                    m2 = re.search(r'open\s+whatsapp\s+and\s+(?:write|text|send|type)\s+to\s+([a-zA-Z0-9_\s]+?)\s+[\"\'\s]?(.*?)[\"\'\s]?$', instruction, re.I)
+                    if m2:
+                        contact, msg = m2.group(1).strip(), m2.group(2).strip()
+                    else:
+                        m3 = re.search(r'(?:send|text|write|type)\s+(.*?)\s+to\s+([a-zA-Z0-9_\s]+?)\s+(?:on|via)\s+whatsapp$', instruction, re.I)
+                        if m3:
+                            msg, contact = m3.group(1).strip(), m3.group(2).strip()
+                        else:
+                            m4 = re.search(r'(?:message|text|write to)\s+([a-zA-Z0-9_\s]+?)\s+(?:on|via)\s+whatsapp\s+(?:saying\s+)?(.*)$', instruction, re.I)
+                            if m4:
+                                contact, msg = m4.group(1).strip(), m4.group(2).strip()
+
+            if contact:
+                clean_msg = msg.strip(' "\'').strip() if msg else ""
+                plan.append({
+                    "action": "send_whatsapp",
+                    "contact": contact,
+                    "message": clean_msg,
+                    "auto_send": False,
+                    "label": f"Write to {contact} on WhatsApp: '{clean_msg}'" if clean_msg else f"Open WhatsApp chat with {contact}"
+                })
+                return plan
+
+        # 2. Telegram Messaging: "open telegram and write Hi to Tejas", "open telegram and message Tejas"
+        if "telegram" in text and any(w in text for w in ("write", "send", "text", "message", "type", "chat")):
+            contact = ""
+            msg = ""
+            m0 = re.search(r'open\s+telegram\s+and\s+(?:message|text|chat\s+with|write\s+to)\s+([a-zA-Z0-9_\s]+?)(?:\s+(?:saying\s+|that\s+)?(.*))?$', instruction, re.I)
+            if m0:
+                contact, msg = m0.group(1).strip(), (m0.group(2).strip() if m0.group(2) else "")
+            else:
+                m1 = re.search(r'open\s+telegram\s+and\s+(?:write|text|send|type)\s+(.*?)\s+to\s+([a-zA-Z0-9_\s]+)$', instruction, re.I)
+                if m1:
+                    msg, contact = m1.group(1).strip(), m1.group(2).strip()
+                else:
+                    m2 = re.search(r'open\s+telegram\s+and\s+(?:write|text|send|type)\s+to\s+([a-zA-Z0-9_\s]+?)\s+[\"\'\s]?(.*?)[\"\'\s]?$', instruction, re.I)
+                    if m2:
+                        contact, msg = m2.group(1).strip(), m2.group(2).strip()
+                    else:
+                        m3 = re.search(r'(?:send|text|write|type)\s+(.*?)\s+to\s+([a-zA-Z0-9_\s]+?)\s+(?:on|via)\s+telegram$', instruction, re.I)
+                        if m3:
+                            msg, contact = m3.group(1).strip(), m3.group(2).strip()
+                        else:
+                            m4 = re.search(r'(?:message|text|write to)\s+([a-zA-Z0-9_\s]+?)\s+(?:on|via)\s+telegram\s+(?:saying\s+)?(.*)$', instruction, re.I)
+                            if m4:
+                                contact, msg = m4.group(1).strip(), m4.group(2).strip()
+
+            if contact:
+                clean_msg = msg.strip(' "\'').strip() if msg else ""
+                plan.append({
+                    "action": "send_telegram",
+                    "contact": contact,
+                    "message": clean_msg,
+                    "auto_send": False,
+                    "label": f"Write to {contact} on Telegram: '{clean_msg}'" if clean_msg else f"Open Telegram chat with {contact}"
+                })
+                return plan
+
+        # 3. Email Drafting: "draft an email to <address> about <topic>"
+        email_match = re.search(r'(?:draft|write|compose|send)\s+(?:an?\s+)?(?:email|mail)\s+to\s+([^\s]+)(?:\s+(?:about|subject|saying|regarding)\s+(.*))?', instruction, re.I)
+        if email_match:
+            recip = email_match.group(1).strip().strip('<>')
+            detail = email_match.group(2).strip() if email_match.group(2) else ""
+            subj = detail.capitalize() if detail else f"Message regarding {recip}"
+            plan.append({
+                "action": "draft_email",
+                "recipient": recip,
+                "subject": subj,
+                "body": f"Hello,\n\nI am writing to you regarding {detail or 'our recent discussion'}.\n\nBest regards,\nAkash",
+                "open_composer": True,
+                "label": f"Draft email to {recip}"
+            })
+            return plan
+
         # Media Controls: "pause music", "resume song", "next track", etc.
         if any(w in text for w in ("pause the music", "pause music", "pause song", "stop music", "pause the song", "pause audio")):
             plan.append({"action": "media_control", "command": "pause", "label": "Pause media playback"})

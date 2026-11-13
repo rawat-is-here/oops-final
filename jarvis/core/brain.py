@@ -17,6 +17,7 @@ from jarvis.engines.browser_engine import browser_engine
 from jarvis.engines.input_engine import input_engine
 from jarvis.engines.file_engine import file_engine
 from jarvis.engines.media_engine import media_engine
+from jarvis.engines.comm_engine import comm_engine
 from jarvis.memory.memory_manager import memory_manager
 from jarvis.core.workflow_orchestrator import workflow_orchestrator
 from jarvis.core.llm_provider import llm_manager
@@ -193,6 +194,29 @@ class Brain:
         elif action == "media_control":
             cmd = step.get("command", "play_pause")
             ok, note = media_engine.control(str(cmd))
+            return ok, note
+
+        # Communication & Messaging Actions
+        elif action == "draft_email":
+            recip = step.get("recipient") or step.get("target") or ""
+            subj = step.get("subject", "")
+            body = step.get("body", "")
+            open_comp = step.get("open_composer", True)
+            ok, note = comm_engine.draft_email(recipient=recip, subject=subj, body=body, open_composer=open_comp)
+            return ok, note
+
+        elif action == "send_whatsapp":
+            contact = step.get("contact") or step.get("target") or ""
+            msg = step.get("message") or step.get("text") or ""
+            auto_send = step.get("auto_send", False)
+            ok, note = comm_engine.send_whatsapp(contact=contact, message=msg, auto_send=auto_send)
+            return ok, note
+
+        elif action == "send_telegram":
+            contact = step.get("contact") or step.get("target") or ""
+            msg = step.get("message") or step.get("text") or ""
+            auto_send = step.get("auto_send", False)
+            ok, note = comm_engine.send_telegram(contact=contact, message=msg, auto_send=auto_send)
             return ok, note
 
         # Application Actions

@@ -281,6 +281,21 @@ class OSEngine:
                     os.startfile("spotify:")
                 return True
 
+            if target == "whatsapp:" or app_name.lower().strip() == "whatsapp":
+                try:
+                    os.startfile("whatsapp:")
+                    time.sleep(1.2)
+                    win = self.find_window("WhatsApp")
+                    if win and win.get("hwnd"):
+                        win32gui.ShowWindow(win["hwnd"], win32con.SW_RESTORE)
+                        try:
+                            win32gui.SetForegroundWindow(win["hwnd"])
+                        except Exception:
+                            pass
+                except Exception:
+                    os.startfile("whatsapp:")
+                return True
+
             if target.endswith(":") or target.lower().endswith(".lnk") or target.startswith("http://") or target.startswith("https://"):
                 os.startfile(target)
                 time.sleep(0.5)
