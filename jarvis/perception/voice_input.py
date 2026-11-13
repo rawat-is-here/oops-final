@@ -117,7 +117,7 @@ class VoiceInput:
                 self._notify_state(False)
 
     def transcribe(self, pcm_bytes: bytes) -> str:
-        """Transcribe PCM audio bytes to text using speech_recognition."""
+        """Transcribe PCM audio bytes to text using speech_recognition in original English."""
         if not pcm_bytes:
             return ""
         audio_data = sr.AudioData(pcm_bytes, AUDIO_SAMPLE_RATE, 2)
@@ -126,7 +126,7 @@ class VoiceInput:
             return text.strip()
         except sr.UnknownValueError:
             return ""
-        except sr.RequestError as e:
+        except sr.RequestError:
             return ""
         except Exception:
             return ""
@@ -149,7 +149,7 @@ class VoiceInput:
 
         def daemon_loop():
             import re
-            pattern = r'\b(?:hey\s+|hi\s+|ok\s+|okay\s+)?(?:jarvis|jervis|travis|service|chavez|davis|harvest|charles|drivers)[\s,:]*(.*)'
+            pattern = r'\b(?:hey\s+|hi\s+|ok\s+|okay\s+|नमस्ते\s+|सुनो\s+)?(?:jarvis|jervis|travis|service|chavez|davis|harvest|charles|drivers|जार्विस|जारविस)[\s,:]*(.*)'
             chunk_size = int(AUDIO_SAMPLE_RATE * 0.1)  # 100ms chunks
 
             while self._wake_word_running and not self._stop_event.is_set():

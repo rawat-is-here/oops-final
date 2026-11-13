@@ -23,6 +23,7 @@ MAX_RECORDING_SECONDS = 15.0
 # Voice Output Settings
 TTS_RATE = 1  # SAPI Rate (-10 to 10)
 TTS_VOLUME = 100  # 0 to 100
+VOICE_LANGUAGE = "en"
 
 # Security Defaults
 DEFAULT_SECURITY_LEVEL = 3  # Level 3: Modification (File/Folder creation within authorized paths)

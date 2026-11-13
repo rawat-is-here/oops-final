@@ -1,6 +1,6 @@
 """
 JARVIS Voice Output: Windows SAPI Text-To-Speech with Interruptible Playback.
-Completely offline, near zero latency, thread-safe speech synthesis.
+Completely offline, near zero latency, thread-safe speech synthesis with original English accent.
 """
 import threading
 import queue
@@ -30,13 +30,23 @@ class VoiceOutput:
                 pass
 
     def _speech_worker(self):
-        """Background thread executing speech requests."""
+        """Background thread executing speech requests using native English SAPI voice."""
         import pythoncom
         pythoncom.CoInitialize()
         try:
             speaker = win32com.client.Dispatch("SAPI.SpVoice")
             speaker.Rate = TTS_RATE
             speaker.Volume = TTS_VOLUME
+
+            # Select original English male voice (David) if available
+            try:
+                for v in speaker.GetVoices():
+                    desc = v.GetDescription().lower()
+                    if "david" in desc or ("english" in desc and "male" in desc):
+                        speaker.Voice = v
+                        break
+            except Exception:
+                pass
 
             while True:
                 text = self._speech_queue.get()

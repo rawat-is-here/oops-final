@@ -16,6 +16,7 @@ from jarvis.engines.os_engine import os_engine
 from jarvis.engines.browser_engine import browser_engine
 from jarvis.engines.input_engine import input_engine
 from jarvis.engines.file_engine import file_engine
+from jarvis.engines.media_engine import media_engine
 from jarvis.memory.memory_manager import memory_manager
 from jarvis.core.workflow_orchestrator import workflow_orchestrator
 from jarvis.core.llm_provider import llm_manager
@@ -183,6 +184,17 @@ class Brain:
             verified = verifier.verify_audio_state(expected_volume=int(target))
             return verified, f"volume set to {target}%" if verified else f"failed to set volume to {target}%"
 
+        # Media Playback & Controls
+        elif action == "play_media":
+            platform = step.get("platform", "auto")
+            ok, note = media_engine.play(str(target), platform=platform)
+            return ok, note
+
+        elif action == "media_control":
+            cmd = step.get("command", "play_pause")
+            ok, note = media_engine.control(str(cmd))
+            return ok, note
+
         # Application Actions
         elif action == "open_app":
             ok = os_engine.launch_app(str(target))
@@ -284,6 +296,19 @@ class Brain:
 
         elif action == "browser_search":
             eng = step.get("engine", "google")
+            # Open search results directly in user's browser so they see it
+            import urllib.parse
+            import subprocess
+            encoded = urllib.parse.quote_plus(str(target))
+            if str(eng).lower() == "youtube":
+                search_url = f"https://www.youtube.com/results?search_query={encoded}"
+            else:
+                search_url = f"https://www.google.com/search?q={encoded}"
+            try:
+                subprocess.Popen(["cmd", "/c", "start", "", search_url], shell=True)
+            except Exception:
+                pass
+
             results = browser_engine.search_web(str(target), engine=eng)
             if results:
                 top_title = results[0]["title"]

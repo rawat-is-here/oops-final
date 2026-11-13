@@ -258,6 +258,58 @@ class BrowserEngine:
                 audit_logger.log("click_element", PermissionLevel.NORMAL_CONTROL, "FAILED", selector, str(e))
                 return False
 
+    def play_youtube_video(self, query: str) -> dict:
+        """
+        Search YouTube for a song, artist, or query and immediately play the top video result.
+        Extracts title, launches playback, and verifies playback state.
+        """
+        security_manager.check_permission("play_media", PermissionLevel.NORMAL_CONTROL, target=query)
+        encoded = quote_plus(query)
+        search_url = f"https://www.youtube.com/results?search_query={encoded}"
+        self.open_url(search_url, headless=False)
+        time.sleep(1.0)
+
+        with self._lock:
+            page = self._active_page
+            if not page or page.is_closed():
+                return {"success": False, "title": "", "error": "No active browser page"}
+
+            try:
+                selectors = [
+                    "ytd-video-renderer a#video-title",
+                    "a#video-title",
+                    "ytd-rich-grid-media a#video-title-link",
+                    "a#thumbnail[href*='watch']"
+                ]
+                first_video = None
+                for sel in selectors:
+                    try:
+                        first_video = page.wait_for_selector(sel, timeout=4000)
+                        if first_video:
+                            break
+                    except Exception:
+                        continue
+
+                if first_video:
+                    title = first_video.inner_text().strip() or query
+                    href = first_video.get_attribute("href") or ""
+                    # Click first result to start playing
+                    first_video.click()
+                    time.sleep(1.0)
+                    audit_logger.log(
+                        action="play_youtube_video",
+                        level=PermissionLevel.NORMAL_CONTROL,
+                        status="SUCCESS",
+                        target=query,
+                        details=f"Playing '{title}' (href: {href})"
+                    )
+                    return {"success": True, "title": title, "url": page.url}
+                else:
+                    return {"success": False, "title": "", "error": "No matching video found"}
+            except Exception as e:
+                audit_logger.log("play_youtube_video", PermissionLevel.NORMAL_CONTROL, "ERROR", target=query, details=str(e))
+                return {"success": False, "title": "", "error": str(e)}
+
     def close_browser(self):
         """Close browser context and stop Playwright."""
         with self._lock:

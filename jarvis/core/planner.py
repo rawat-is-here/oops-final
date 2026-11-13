@@ -87,19 +87,91 @@ class Planner:
         # -------------------------------------------------------------
         try:
             llm_plan = llm_manager.decompose_instruction(instruction)
-            if llm_plan is not None:
-                if len(llm_plan) > 0:
-                    return llm_plan
-                # If LLM returned [] but the user explicitly requested a specific platform search or command:
-                explicit_actuation = any(p in text for p in ("search youtube", "search amazon", "search google", "search github", "search wikipedia", "and search for", "open youtube.com"))
-                if not explicit_actuation:
-                    return []
+            if llm_plan and len(llm_plan) > 0:
+                return llm_plan
         except Exception as e:
             print(f"[Planner LLM Exception, using offline backup] {e}")
 
         # -------------------------------------------------------------
-        # OFFLINE EMERGENCY FALLBACK (Only executes if LLM is offline or rate-limited)
+        # DETERMINISTIC INTENT RESOLVER & OFFLINE ENGINE
+        # Catches explicit actions if LLM is offline, returns [], or hallucinates
         # -------------------------------------------------------------
+        # Media Controls: "pause music", "resume song", "next track", etc.
+        if any(w in text for w in ("pause the music", "pause music", "pause song", "stop music", "pause the song", "pause audio")):
+            plan.append({"action": "media_control", "command": "pause", "label": "Pause media playback"})
+            return plan
+
+        if any(w in text for w in ("resume music", "resume song", "continue music", "unpause music")):
+            plan.append({"action": "media_control", "command": "resume", "label": "Resume media playback"})
+            return plan
+
+        if any(w in text for w in ("next song", "next track", "skip song", "skip track")):
+            plan.append({"action": "media_control", "command": "next", "label": "Skip to next track"})
+            return plan
+
+        if any(w in text for w in ("previous song", "prev song", "previous track", "prev track", "go back song")):
+            plan.append({"action": "media_control", "command": "previous", "label": "Return to previous track"})
+            return plan
+
+        # Media Playback: "open spotify and play <artist/song>", "play <song> on spotify", "play <song> on youtube", "play <song>", "listen to <artist>", etc.
+        # 1. Spotify Explicit Triggers
+        spotify_play_match = re.search(r'(?:open\s+spotify\s+and\s+play|play\s+(.*?)\s+on\s+spotify|play\s+on\s+spotify\s+(.*))', text)
+        if spotify_play_match:
+            target_match = re.search(r'(?:open\s+spotify\s+and\s+play|play)\s+(?:the\s+song\s+|artist\s+|singer\s+)?(.*?)(?:\s+on\s+spotify|\s+in\s+spotify|$)', text)
+            target = target_match.group(1).strip() if target_match else text
+            target = re.sub(r'^(?:open\s+spotify\s+and\s+play|play)\s*', '', target, flags=re.I).strip()
+            target = re.sub(r'\b(?:on\s+spotify|in\s+spotify)\b', '', target, flags=re.I).strip()
+            if target:
+                plan.append({
+                    "action": "play_media",
+                    "target": target,
+                    "platform": "spotify",
+                    "label": f"Play '{target}' on Spotify"
+                })
+                return plan
+
+        # 2. YouTube Explicit Triggers
+        youtube_play_match = re.search(r'(?:open\s+youtube\s+and\s+play|play\s+(.*?)\s+on\s+youtube|play\s+on\s+youtube\s+(.*))', text)
+        if youtube_play_match:
+            target_match = re.search(r'(?:open\s+youtube\s+and\s+play|play)\s+(?:the\s+song\s+|artist\s+|singer\s+)?(.*?)(?:\s+on\s+youtube|\s+in\s+youtube|$)', text)
+            target = target_match.group(1).strip() if target_match else text
+            target = re.sub(r'^(?:open\s+youtube\s+and\s+play|play)\s*', '', target, flags=re.I).strip()
+            target = re.sub(r'\b(?:on\s+youtube|in\s+youtube)\b', '', target, flags=re.I).strip()
+            if target:
+                plan.append({
+                    "action": "play_media",
+                    "target": target,
+                    "platform": "youtube",
+                    "label": f"Play '{target}' on YouTube"
+                })
+                return plan
+
+        # 3. Generic "play <song/artist>" or "listen to <song/artist>" (Auto platform)
+        if re.search(r'^(?:jarvis\s+)?(?:please\s+)?(?:play|listen\s+to|stream)\s+["\']?([^"\']+)["\']?$', text):
+            play_m = re.search(r'^(?:jarvis\s+)?(?:please\s+)?(?:play|listen\s+to|stream)\s+["\']?([^"\']+)["\']?$', text)
+            raw_target = play_m.group(1).strip()
+            if not any(w in raw_target for w in ("game", "with", "around", "role")):
+                plan.append({
+                    "action": "play_media",
+                    "target": raw_target,
+                    "platform": "auto",
+                    "label": f"Play '{raw_target}'"
+                })
+                return plan
+
+        # 4. Hindi triggers: "gana sunao", "channa mereya bajao", "arijit singh ka gana chalao"
+        hindi_play_match = re.search(r'^(?:jarvis\s+)?(?:kripya\s+)?(.*?)\s+(?:ka\s+)?(?:gana|gaana|song)\s+(?:bajao|sunao|chalao)$', text)
+        if hindi_play_match:
+            target = hindi_play_match.group(1).strip()
+            if target:
+                plan.append({
+                    "action": "play_media",
+                    "target": target,
+                    "platform": "auto",
+                    "label": f"Play '{target}'"
+                })
+                return plan
+
         if ("," in text or " and " in text) and any(w in text for w in ("mute", "open", "search", "create", "folder", "summarize")):
             comp_plan = []
             if "mute" in text:

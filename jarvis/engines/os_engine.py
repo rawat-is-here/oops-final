@@ -272,6 +272,15 @@ class OSEngine:
 
         try:
             # 1. Protocols, URLs, or Start Menu Shortcuts (.lnk)
+            if target == "spotify:" or app_name.lower().strip() == "spotify":
+                try:
+                    subprocess.Popen(["explorer.exe", r"shell:AppsFolder\SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"])
+                    time.sleep(0.5)
+                    os.startfile("spotify:")
+                except Exception:
+                    os.startfile("spotify:")
+                return True
+
             if target.endswith(":") or target.lower().endswith(".lnk") or target.startswith("http://") or target.startswith("https://"):
                 os.startfile(target)
                 time.sleep(0.5)
