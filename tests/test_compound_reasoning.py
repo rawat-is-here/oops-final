@@ -95,10 +95,12 @@ def test_open_folder_actuation_and_coreference(monkeypatch):
     assert "demo days" in resp.lower()
     assert "opened folder" in resp.lower()
 
-def test_factual_queries_no_browser_search():
+def test_factual_queries_no_browser_search(monkeypatch):
+    from jarvis.core.llm_provider import llm_manager
+    monkeypatch.setattr(llm_manager, "synthesize", lambda prompt, ctx="": "The 1999 Charizard is the most expensive Pokémon card.")
     plan = planner.decompose("tell me which is the most expensive pokemon card")
     assert plan == []
 
     resp = brain.process_instruction("tell me which is the most expensive pokemon card")
-    assert "card" in resp.lower() or "pokemon" in resp.lower() or "charizard" in resp.lower() or "pikachu" in resp.lower()
+    assert "charizard" in resp.lower() or "card" in resp.lower()
     assert "searched google for" not in resp.lower()

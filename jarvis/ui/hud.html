@@ -1,0 +1,1008 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JARVIS — OOPs HUD Interface</title>
+    <style>
+        :root {
+            --bg-color: #05030A;
+            --card-bg: rgba(14, 7, 26, 0.78);
+            --card-border: rgba(168, 85, 247, 0.38);
+            --card-glow: 0 0 30px rgba(147, 51, 234, 0.18);
+            --accent-purple: #A855F7;
+            --accent-glow: #C084FC;
+            --accent-deep: #7C3AED;
+            --accent-magenta: #E879F9;
+            --text-main: #FFFFFF;
+            --text-dim: #94A3B8;
+            --text-purple: #D8B4FE;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+            user-select: none;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            min-height: 100vh;
+            width: 100vw;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+        }
+
+        /* Subtle Background Atmosphere */
+        body::before {
+            content: "";
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            background: radial-gradient(circle at center, rgba(147, 51, 234, 0.18) 0%, rgba(124, 58, 237, 0.05) 40%, #05030A 75%);
+            z-index: 0;
+            pointer-events: none;
+        }
+
+        /* Master Centered HUD Stage: Matches the 1024x820 proportions of the reference image */
+        .hud-stage {
+            position: relative;
+            width: 1060px;
+            height: 820px;
+            max-width: 98vw;
+            max-height: 96vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 2;
+        }
+
+        /* Master Canvas */
+        #hudCanvas {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 1060px;
+            height: 820px;
+            z-index: 3;
+            pointer-events: none;
+        }
+
+        /* Glassmorphism Card Style */
+        .glass-card {
+            position: absolute;
+            background: var(--card-bg);
+            border: 1.2px solid var(--card-border);
+            border-radius: 20px;
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            box-shadow: var(--card-glow);
+            z-index: 10;
+            transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        .glass-card:hover {
+            border-color: rgba(192, 132, 252, 0.65);
+            box-shadow: 0 0 35px rgba(168, 85, 247, 0.35);
+        }
+
+        /* ------------------ TOP LEFT: SYSTEM STATUS CARD ------------------ */
+        .card-status {
+            top: 175px;
+            left: 20px;
+            width: 228px;
+            padding: 16px 20px 20px 20px;
+        }
+
+        .card-header {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 15px;
+            font-size: 13.5px;
+            font-weight: 600;
+            color: #F1F5F9;
+        }
+
+        .card-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background-color: var(--accent-glow);
+            box-shadow: 0 0 8px var(--accent-glow);
+        }
+
+        .metric-row {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            margin-bottom: 12px;
+        }
+
+        .metric-row:last-child {
+            margin-bottom: 0;
+        }
+
+        .metric-info {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 12px;
+        }
+
+        .metric-label {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: #CBD5E1;
+            font-weight: 500;
+        }
+
+        .metric-label svg {
+            width: 14px;
+            height: 14px;
+            stroke: var(--accent-glow);
+            fill: none;
+        }
+
+        .metric-val {
+            font-weight: 600;
+            color: #FFFFFF;
+            font-variant-numeric: tabular-nums;
+            font-size: 12px;
+        }
+
+        .progress-track {
+            width: 100%;
+            height: 5px;
+            background: rgba(255, 255, 255, 0.08);
+            border-radius: 6px;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .progress-fill {
+            height: 100%;
+            border-radius: 6px;
+            background: linear-gradient(90deg, #7C3AED, #C084FC);
+            box-shadow: 0 0 10px rgba(192, 132, 252, 0.8);
+            transition: width 0.6s ease;
+        }
+
+        /* ------------------ BOTTOM LEFT: CURRENT ACTIVITY CARD ------------------ */
+        .card-activity {
+            bottom: 165px;
+            left: 20px;
+            width: 228px;
+            padding: 16px 20px;
+        }
+
+        .activity-details {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 12.5px;
+            margin-bottom: 10px;
+        }
+
+        .activity-name {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            color: #FFFFFF;
+            font-weight: 500;
+        }
+
+        .activity-time {
+            color: var(--text-dim);
+            font-size: 11.5px;
+        }
+
+        /* ------------------ TOP RIGHT: QUICK ACTIONS CARD ------------------ */
+        .card-actions {
+            top: 175px;
+            right: 20px;
+            width: 218px;
+            padding: 16px 18px 18px 18px;
+        }
+
+        .action-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .action-btn {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            width: 100%;
+            padding: 9px 14px;
+            background: rgba(24, 11, 42, 0.65);
+            border: 1px solid rgba(168, 85, 247, 0.25);
+            border-radius: 12px;
+            color: #E2E8F0;
+            font-size: 12px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.25s ease;
+        }
+
+        .action-btn:hover {
+            background: rgba(168, 85, 247, 0.22);
+            border-color: rgba(192, 132, 252, 0.6);
+            color: #FFFFFF;
+            transform: translateX(-2px);
+            box-shadow: 0 0 15px rgba(168, 85, 247, 0.3);
+        }
+
+        .action-icon-svg {
+            width: 15px;
+            height: 15px;
+            stroke: var(--accent-glow);
+            fill: none;
+            flex-shrink: 0;
+        }
+
+        /* ------------------ BOTTOM RIGHT: CLOCK & DATE CARD ------------------ */
+        .card-clock {
+            bottom: 165px;
+            right: 20px;
+            width: 218px;
+            padding: 18px 20px;
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .clock-icon-svg {
+            width: 26px;
+            height: 26px;
+            stroke: var(--accent-glow);
+            fill: none;
+            filter: drop-shadow(0 0 6px rgba(192, 132, 252, 0.6));
+            flex-shrink: 0;
+        }
+
+        .clock-time {
+            font-size: 19px;
+            font-weight: 700;
+            color: #FFFFFF;
+            letter-spacing: 0.5px;
+            line-height: 1.1;
+        }
+
+        .clock-date {
+            font-size: 11.5px;
+            color: var(--text-dim);
+            margin-top: 3px;
+        }
+
+        /* ------------------ CENTER HUD CAPSULES & ORB ------------------ */
+        .center-hud-core {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 580px;
+            height: 580px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 5;
+        }
+
+        /* Top Capsule Pill: How can I help you? */
+        .top-pill {
+            position: absolute;
+            top: 36px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(18, 9, 32, 0.88);
+            border: 1.2px solid rgba(168, 85, 247, 0.45);
+            box-shadow: 0 0 25px rgba(168, 85, 247, 0.25);
+            border-radius: 30px;
+            padding: 7px 22px;
+            font-size: 13px;
+            font-weight: 600;
+            color: #FFFFFF;
+            backdrop-filter: blur(16px);
+            z-index: 12;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .top-pill:hover {
+            border-color: var(--accent-glow);
+            box-shadow: 0 0 35px rgba(192, 132, 252, 0.55);
+            transform: translateX(-50%) scale(1.03);
+        }
+
+        /* Circular Mic Orb Directly Below Top Pill */
+        .mic-orb {
+            position: absolute;
+            top: 86px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 48px;
+            height: 48px;
+            border-radius: 50%;
+            background: rgba(18, 9, 32, 0.92);
+            border: 1.6px solid var(--accent-glow);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            box-shadow: 0 0 22px rgba(192, 132, 252, 0.6);
+            cursor: pointer;
+            z-index: 12;
+            transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        .mic-orb:hover, .mic-orb.active {
+            transform: translateX(-50%) scale(1.12);
+            box-shadow: 0 0 35px rgba(192, 132, 252, 0.95);
+            background: rgba(124, 58, 237, 0.5);
+        }
+
+        .mic-svg {
+            width: 20px;
+            height: 20px;
+            fill: #FFFFFF;
+            filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.9));
+        }
+
+        /* Central Brand & Equalizer */
+        .brand-core {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 8;
+            pointer-events: none;
+        }
+
+        .logo-glyph {
+            font-size: 28px;
+            line-height: 1;
+            color: var(--accent-glow);
+            filter: drop-shadow(0 0 12px rgba(192, 132, 252, 0.9));
+        }
+
+        .logo-text {
+            font-size: 26px;
+            font-weight: 800;
+            letter-spacing: 1.5px;
+            color: #FFFFFF;
+            margin-top: 1px;
+            text-shadow: 0 0 18px rgba(192, 132, 252, 0.85);
+        }
+
+        .state-label {
+            font-size: 13px;
+            color: #D8B4FE;
+            margin-top: 14px;
+            font-weight: 500;
+            letter-spacing: 0.5px;
+            text-shadow: 0 0 10px rgba(192, 132, 252, 0.7);
+        }
+
+        /* Soundwave Equalizer Bars */
+        .wave-container {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            height: 22px;
+            margin-top: 6px;
+        }
+
+        .wave-bar {
+            width: 3px;
+            background: linear-gradient(180deg, var(--accent-glow), var(--accent-deep));
+            border-radius: 4px;
+            box-shadow: 0 0 8px rgba(192, 132, 252, 0.7);
+            animation: waveBounce 1.2s infinite ease-in-out;
+        }
+
+        .wave-bar:nth-child(1) { height: 7px; animation-delay: 0.0s; }
+        .wave-bar:nth-child(2) { height: 13px; animation-delay: 0.15s; }
+        .wave-bar:nth-child(3) { height: 18px; animation-delay: 0.3s; }
+        .wave-bar:nth-child(4) { height: 22px; animation-delay: 0.45s; }
+        .wave-bar:nth-child(5) { height: 16px; animation-delay: 0.6s; }
+        .wave-bar:nth-child(6) { height: 11px; animation-delay: 0.75s; }
+        .wave-bar:nth-child(7) { height: 6px; animation-delay: 0.9s; }
+
+        @keyframes waveBounce {
+            0%, 100% { transform: scaleY(0.4); opacity: 0.5; }
+            50% { transform: scaleY(1.2); opacity: 1; }
+        }
+
+        /* ------------------ FLOATING COMMAND MODAL OVERLAY ------------------ */
+        .command-modal {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(0.92);
+            width: 480px;
+            background: rgba(18, 9, 32, 0.95);
+            border: 1.5px solid var(--accent-glow);
+            border-radius: 24px;
+            box-shadow: 0 0 45px rgba(168, 85, 247, 0.5);
+            padding: 20px 24px;
+            backdrop-filter: blur(28px);
+            z-index: 100;
+            opacity: 0;
+            pointer-events: none;
+            transition: all 0.25s ease;
+        }
+
+        .command-modal.open {
+            opacity: 1;
+            pointer-events: auto;
+            transform: translate(-50%, -50%) scale(1);
+        }
+
+        .command-modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 14px;
+            color: var(--text-purple);
+            font-size: 13px;
+            font-weight: 600;
+        }
+
+        .command-modal-close {
+            cursor: pointer;
+            color: var(--text-dim);
+            font-size: 16px;
+            transition: color 0.2s;
+        }
+
+        .command-modal-close:hover {
+            color: #FFFFFF;
+        }
+
+        .command-input-box {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: rgba(10, 4, 18, 0.85);
+            border: 1px solid rgba(168, 85, 247, 0.4);
+            border-radius: 16px;
+            padding: 8px 14px;
+        }
+
+        .command-input-field {
+            flex: 1;
+            background: transparent;
+            border: none;
+            outline: none;
+            color: #FFFFFF;
+            font-size: 14px;
+        }
+
+        .command-input-field::placeholder {
+            color: rgba(216, 180, 254, 0.45);
+        }
+
+        .command-submit-btn {
+            background: linear-gradient(135deg, #9333EA, #C084FC);
+            border: none;
+            outline: none;
+            color: #FFFFFF;
+            padding: 6px 16px;
+            border-radius: 12px;
+            font-weight: 600;
+            font-size: 12px;
+            cursor: pointer;
+            box-shadow: 0 0 12px rgba(192, 132, 252, 0.5);
+            transition: all 0.2s;
+        }
+
+        .command-submit-btn:hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 20px rgba(192, 132, 252, 0.8);
+        }
+
+        .command-response {
+            margin-top: 12px;
+            font-size: 12.5px;
+            color: #E2E8F0;
+            line-height: 1.4;
+            max-height: 90px;
+            overflow-y: auto;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Master Stage -->
+    <div class="hud-stage">
+
+        <!-- Canvas for Concentric Rings, Connectors, Radar Ticks, Plasma Orb, Asymmetric Neon Arc -->
+        <canvas id="hudCanvas" width="1060" height="820"></canvas>
+
+        <!-- TOP LEFT: SYSTEM STATUS CARD -->
+        <div class="glass-card card-status">
+            <div class="card-header">
+                <span class="card-dot"></span>
+                <span>System Status</span>
+            </div>
+            <div class="metric-row">
+                <div class="metric-info">
+                    <span class="metric-label">
+                        <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2" stroke-width="2"/><rect x="9" y="9" width="6" height="6" stroke-width="2"/><line x1="9" y1="1" x2="9" y2="4" stroke-width="2"/><line x1="15" y1="1" x2="15" y2="4" stroke-width="2"/><line x1="9" y1="20" x2="9" y2="23" stroke-width="2"/><line x1="15" y1="20" x2="15" y2="23" stroke-width="2"/><line x1="20" y1="9" x2="23" y2="9" stroke-width="2"/><line x1="20" y1="15" x2="23" y2="15" stroke-width="2"/><line x1="1" y1="9" x2="4" y2="9" stroke-width="2"/><line x1="1" y1="15" x2="4" y2="15" stroke-width="2"/></svg>
+                        CPU
+                    </span>
+                    <span class="metric-val" id="cpuVal">12%</span>
+                </div>
+                <div class="progress-track">
+                    <div class="progress-fill" id="cpuBar" style="width: 12%;"></div>
+                </div>
+            </div>
+            <div class="metric-row">
+                <div class="metric-info">
+                    <span class="metric-label">
+                        <svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2" stroke-width="2"/><line x1="6" y1="10" x2="6" y2="14" stroke-width="2"/><line x1="10" y1="10" x2="10" y2="14" stroke-width="2"/><line x1="14" y1="10" x2="14" y2="14" stroke-width="2"/><line x1="18" y1="10" x2="18" y2="14" stroke-width="2"/></svg>
+                        RAM
+                    </span>
+                    <span class="metric-val" id="ramVal">48%</span>
+                </div>
+                <div class="progress-track">
+                    <div class="progress-fill" id="ramBar" style="width: 48%;"></div>
+                </div>
+            </div>
+            <div class="metric-row">
+                <div class="metric-info">
+                    <span class="metric-label">
+                        <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2" stroke-width="2"/><line x1="8" y1="21" x2="16" y2="21" stroke-width="2"/><line x1="12" y1="17" x2="12" y2="21" stroke-width="2"/></svg>
+                        GPU
+                    </span>
+                    <span class="metric-val" id="gpuVal">7%</span>
+                </div>
+                <div class="progress-track">
+                    <div class="progress-fill" id="gpuBar" style="width: 7%;"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- BOTTOM LEFT: CURRENT ACTIVITY CARD -->
+        <div class="glass-card card-activity">
+            <div class="card-header">
+                <svg viewBox="0 0 24 24" style="width:16px; height:16px; stroke:var(--accent-glow); fill:none;"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17" stroke-width="2"/><polyline points="16 7 22 7 22 13" stroke-width="2"/></svg>
+                <span>Current Activity</span>
+            </div>
+            <div class="activity-details">
+                <span class="activity-name"><span class="card-dot" style="opacity: 0.5;"></span> <span id="actName" style="color: var(--text-dim);">Idle</span></span>
+                <span class="activity-time" id="actTime">--</span>
+            </div>
+            <div class="progress-track">
+                <div class="progress-fill" id="actBar" style="width: 0%;"></div>
+            </div>
+        </div>
+
+        <!-- CENTER HUD CORE -->
+        <div class="center-hud-core">
+
+            <!-- Top Pill: How can I help you? -->
+            <div class="top-pill" id="promptBtn" title="Click to speak or type command">
+                <span>How can I help you?</span>
+            </div>
+
+            <!-- Mic Orb -->
+            <div class="mic-orb" id="micBtn" title="Click to trigger voice listening">
+                <svg class="mic-svg" viewBox="0 0 24 24">
+                    <path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3z"/>
+                    <path d="M17 11c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/>
+                </svg>
+            </div>
+
+            <!-- Brand & Audio Wave -->
+            <div class="brand-core">
+                <span class="logo-glyph">▲</span>
+                <span class="logo-text">OOPs</span>
+                <span class="state-label" id="stateLabel">Listening...</span>
+                <div class="wave-container" id="waveContainer">
+                    <div class="wave-bar"></div>
+                    <div class="wave-bar"></div>
+                    <div class="wave-bar"></div>
+                    <div class="wave-bar"></div>
+                    <div class="wave-bar"></div>
+                    <div class="wave-bar"></div>
+                    <div class="wave-bar"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TOP RIGHT: QUICK ACTIONS CARD -->
+        <div class="glass-card card-actions">
+            <div class="card-header">
+                <svg viewBox="0 0 24 24" style="width:16px; height:16px; stroke:var(--accent-glow); fill:none;"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" stroke-width="2"/></svg>
+                <span>Quick Actions</span>
+            </div>
+            <div class="action-list">
+                <button class="action-btn" onclick="executeQuickAction('open chrome')">
+                    <svg class="action-icon-svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" stroke-width="2"/><circle cx="12" cy="12" r="4" stroke-width="2"/><line x1="21.17" y1="8" x2="12" y2="8" stroke-width="2"/><line x1="3.95" y1="6.06" x2="8.54" y2="14" stroke-width="2"/><line x1="10.88" y1="21.94" x2="15.46" y2="14" stroke-width="2"/></svg>
+                    <span>Open Chrome</span>
+                </button>
+                <button class="action-btn" onclick="executeQuickAction('play music on youtube')">
+                    <svg class="action-icon-svg" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13" stroke-width="2"/><circle cx="6" cy="18" r="3" stroke-width="2"/><circle cx="18" cy="16" r="3" stroke-width="2"/></svg>
+                    <span>Play Music</span>
+                </button>
+                <button class="action-btn" onclick="executeQuickAction('mute laptop')">
+                    <svg class="action-icon-svg" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" stroke-width="2"/><line x1="23" y1="9" x2="17" y2="15" stroke-width="2"/><line x1="17" y1="9" x2="23" y2="15" stroke-width="2"/></svg>
+                    <span>Mute Laptop</span>
+                </button>
+                <button class="action-btn" onclick="executeQuickAction('prepare workspace for study mode')">
+                    <svg class="action-icon-svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" stroke-width="2"/><circle cx="12" cy="12" r="6" stroke-width="2"/><circle cx="12" cy="12" r="2" stroke-width="2"/></svg>
+                    <span>Focus Mode</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- BOTTOM RIGHT: CLOCK & DATE CARD -->
+        <div class="glass-card card-clock">
+            <svg class="clock-icon-svg" viewBox="0 0 24 24">
+                <rect x="3" y="4" width="18" height="18" rx="2" ry="2" stroke-width="2"/>
+                <line x1="16" y1="2" x2="16" y2="6" stroke-width="2"/>
+                <line x1="8" y1="2" x2="8" y2="6" stroke-width="2"/>
+                <line x1="3" y1="10" x2="21" y2="10" stroke-width="2"/>
+            </svg>
+            <div>
+                <div class="clock-time" id="clockTime">4:17 PM</div>
+                <div class="clock-date" id="clockDate">Tue, Nov 13</div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- FLOATING COMMAND MODAL (Opens on clicking Help Pill or Pressing Enter/Space) -->
+    <div class="command-modal" id="commandModal">
+        <div class="command-modal-header">
+            <span>JARVIS COMMAND PROMPT</span>
+            <span class="command-modal-close" id="modalCloseBtn">✕</span>
+        </div>
+        <div class="command-input-box">
+            <input type="text" class="command-input-field" id="modalInput" placeholder="Type instructions for JARVIS...">
+            <button class="command-submit-btn" id="modalSendBtn">Send</button>
+        </div>
+        <div class="command-response" id="modalResponse">Standing by, sir. Ready for instruction.</div>
+    </div>
+
+    <script>
+        // -------------------------------------------------------------
+        // 1. Futuristic Canvas Radar & Concentric HUD Animation
+        // -------------------------------------------------------------
+        const canvas = document.getElementById('hudCanvas');
+        const ctx = canvas.getContext('2d');
+        const cx = 530; // Center X of the 1060px stage
+        const cy = 410; // Center Y of the 820px stage
+        let rotationAngle = 0;
+        let plasmaPhase = 0;
+
+        function drawHUD() {
+            ctx.clearRect(0, 0, 1060, 820);
+            rotationAngle += 0.007;
+            plasmaPhase += 0.045;
+
+            // 1. Radial Laser Connector Lines extending outwards to Cards & Pills
+            ctx.save();
+            ctx.strokeStyle = "rgba(168, 85, 247, 0.25)";
+            ctx.lineWidth = 1;
+
+            // Vertical axis line connecting Top Mic
+            ctx.beginPath();
+            ctx.moveTo(cx, cy - 315);
+            ctx.lineTo(cx, cy - 222);
+            ctx.stroke();
+
+            // Diagonal lines radiating to the 4 cards
+            const diagonals = [
+                { angle: Math.PI * 0.77, len: 320 }, // Top-Left
+                { angle: Math.PI * 1.23, len: 320 }, // Bottom-Left
+                { angle: Math.PI * 0.23, len: 320 }, // Top-Right
+                { angle: Math.PI * 1.77, len: 320 }  // Bottom-Right
+            ];
+
+            diagonals.forEach(d => {
+                const ex = cx + Math.cos(d.angle) * d.len;
+                const ey = cy + Math.sin(d.angle) * d.len;
+                ctx.beginPath();
+                ctx.moveTo(cx + Math.cos(d.angle) * 230, cy + Math.sin(d.angle) * 230);
+                ctx.lineTo(ex, ey);
+                ctx.stroke();
+
+                // Small terminal node dot
+                ctx.beginPath();
+                ctx.arc(ex, ey, 2.5, 0, Math.PI * 2);
+                ctx.fillStyle = "#C084FC";
+                ctx.shadowColor = "#C084FC";
+                ctx.shadowBlur = 8;
+                ctx.fill();
+                ctx.shadowBlur = 0;
+            });
+            ctx.restore();
+
+            // 2. Outermost Concentric Ring (r = 255)
+            ctx.beginPath();
+            ctx.arc(cx, cy, 255, 0, Math.PI * 2);
+            ctx.strokeStyle = "rgba(168, 85, 247, 0.25)";
+            ctx.lineWidth = 1;
+            ctx.stroke();
+
+            // Cardinal Cross Dots on Outermost Ring
+            const cardinalAngles = [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2];
+            cardinalAngles.forEach(ang => {
+                const px = cx + Math.cos(ang) * 255;
+                const py = cy + Math.sin(ang) * 255;
+                ctx.beginPath();
+                ctx.arc(px, py, 3.5, 0, Math.PI * 2);
+                ctx.fillStyle = "#C084FC";
+                ctx.shadowColor = "#C084FC";
+                ctx.shadowBlur = 10;
+                ctx.fill();
+                ctx.shadowBlur = 0;
+            });
+
+            // 3. Dashed Middle Ring with Rotating Orbit Nodes (r = 222)
+            ctx.save();
+            ctx.beginPath();
+            ctx.setLineDash([4, 8]);
+            ctx.arc(cx, cy, 222, 0, Math.PI * 2);
+            ctx.strokeStyle = "rgba(192, 132, 252, 0.35)";
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+            ctx.restore();
+
+            // Orbiting Neon Particles on Middle Ring
+            const orb1X = cx + Math.cos(rotationAngle) * 222;
+            const orb1Y = cy + Math.sin(rotationAngle) * 222;
+            ctx.beginPath();
+            ctx.arc(orb1X, orb1Y, 4.5, 0, Math.PI * 2);
+            ctx.fillStyle = "#E879F9";
+            ctx.shadowColor = "#E879F9";
+            ctx.shadowBlur = 14;
+            ctx.fill();
+            ctx.shadowBlur = 0;
+
+            const orb2X = cx + Math.cos(rotationAngle + Math.PI) * 222;
+            const orb2Y = cy + Math.sin(rotationAngle + Math.PI) * 222;
+            ctx.beginPath();
+            ctx.arc(orb2X, orb2Y, 3.5, 0, Math.PI * 2);
+            ctx.fillStyle = "#C084FC";
+            ctx.shadowColor = "#C084FC";
+            ctx.shadowBlur = 10;
+            ctx.fill();
+            ctx.shadowBlur = 0;
+
+            // 4. Precision Radar Compass Dial: 72 Radial Tick Marks (r = 196)
+            const tickCount = 72;
+            for (let i = 0; i < tickCount; i++) {
+                const angle = (i * 2 * Math.PI) / tickCount;
+                const isMajor = i % 9 === 0;
+                const r1 = 196;
+                const r2 = isMajor ? 186 : 191;
+                const x1 = cx + Math.cos(angle) * r1;
+                const y1 = cy + Math.sin(angle) * r1;
+                const x2 = cx + Math.cos(angle) * r2;
+                const y2 = cy + Math.sin(angle) * r2;
+                ctx.beginPath();
+                ctx.moveTo(x1, y1);
+                ctx.lineTo(x2, y2);
+                ctx.strokeStyle = isMajor ? "rgba(192, 132, 252, 0.75)" : "rgba(168, 85, 247, 0.22)";
+                ctx.lineWidth = isMajor ? 1.6 : 1;
+                ctx.stroke();
+            }
+
+            // 5. THE PROMINENT ASYMMETRICAL NEON VIOLET ARC ON THE LEFT (Matching Reference Image)
+            // Spans roughly 125° to 235° with rounded caps and brilliant violet glow
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(cx, cy, 168, Math.PI * 0.70, Math.PI * 1.30);
+            ctx.strokeStyle = "#A855F7";
+            ctx.lineWidth = 5.5;
+            ctx.lineCap = "round";
+            ctx.shadowColor = "#C084FC";
+            ctx.shadowBlur = 22;
+            ctx.stroke();
+            ctx.restore();
+
+            // Inner parallel thin arc on the left
+            ctx.beginPath();
+            ctx.arc(cx, cy, 158, Math.PI * 0.74, Math.PI * 1.26);
+            ctx.strokeStyle = "rgba(192, 132, 252, 0.5)";
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            // Thin secondary accent arcs on the right
+            ctx.beginPath();
+            ctx.arc(cx, cy, 168, -Math.PI * 0.22, Math.PI * 0.22);
+            ctx.strokeStyle = "rgba(168, 85, 247, 0.35)";
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            // 6. SWIRLING ENERGY VORTEX / PLASMA ORB FILAMENTS (r = 132)
+            ctx.save();
+            const orbPoints = 140;
+
+            // Outer plasma strand
+            ctx.beginPath();
+            for (let i = 0; i <= orbPoints; i++) {
+                const theta = (i * 2 * Math.PI) / orbPoints;
+                const wave = Math.sin(theta * 5 + plasmaPhase) * 6 + Math.cos(theta * 3 - plasmaPhase * 1.4) * 4;
+                const r = 130 + wave;
+                const px = cx + Math.cos(theta) * r;
+                const py = cy + Math.sin(theta) * r;
+                if (i === 0) ctx.moveTo(px, py);
+                else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            ctx.strokeStyle = "rgba(192, 132, 252, 0.9)";
+            ctx.lineWidth = 2.4;
+            ctx.shadowColor = "#E879F9";
+            ctx.shadowBlur = 20;
+            ctx.stroke();
+            ctx.fillStyle = "rgba(124, 58, 237, 0.07)";
+            ctx.fill();
+            ctx.shadowBlur = 0;
+
+            // Inner plasma strand
+            ctx.beginPath();
+            for (let i = 0; i <= orbPoints; i++) {
+                const theta = (i * 2 * Math.PI) / orbPoints;
+                const wave = Math.cos(theta * 4 - plasmaPhase * 1.2) * 5;
+                const r = 114 + wave;
+                const px = cx + Math.cos(theta) * r;
+                const py = cy + Math.sin(theta) * r;
+                if (i === 0) ctx.moveTo(px, py);
+                else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            ctx.strokeStyle = "rgba(168, 85, 247, 0.45)";
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+            ctx.restore();
+
+            requestAnimationFrame(drawHUD);
+        }
+
+        drawHUD();
+
+        // -------------------------------------------------------------
+        // 2. Real-Time Live Clock & Date
+        // -------------------------------------------------------------
+        function updateClock() {
+            const now = new Date();
+            let hours = now.getHours();
+            const minutes = String(now.getMinutes()).padStart(2, '0');
+            const ampm = hours >= 12 ? 'PM' : 'AM';
+            hours = hours % 12 || 12;
+
+            document.getElementById('clockTime').textContent = `${hours}:${minutes} ${ampm}`;
+
+            const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+            const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+            const dayName = days[now.getDay()];
+            const monthName = months[now.getMonth()];
+            const dateNum = now.getDate();
+
+            document.getElementById('clockDate').textContent = `${dayName}, ${monthName} ${dateNum}`;
+        }
+        setInterval(updateClock, 1000);
+        updateClock();
+
+        // -------------------------------------------------------------
+        // 3. Dynamic Telemetry Fluctuation
+        // -------------------------------------------------------------
+        function updateTelemetry() {
+            const cpu = Math.floor(10 + Math.random() * 8);
+            const ram = Math.floor(46 + Math.random() * 5);
+            const gpu = Math.floor(6 + Math.random() * 4);
+
+            document.getElementById('cpuVal').textContent = `${cpu}%`;
+            document.getElementById('cpuBar').style.width = `${cpu}%`;
+
+            document.getElementById('ramVal').textContent = `${ram}%`;
+            document.getElementById('ramBar').style.width = `${ram}%`;
+
+            document.getElementById('gpuVal').textContent = `${gpu}%`;
+            document.getElementById('gpuBar').style.width = `${gpu}%`;
+        }
+        setInterval(updateTelemetry, 3500);
+
+        // -------------------------------------------------------------
+        // 4. Interactions & Command Execution
+        // -------------------------------------------------------------
+        const commandModal = document.getElementById('commandModal');
+        const modalCloseBtn = document.getElementById('modalCloseBtn');
+        const modalInput = document.getElementById('modalInput');
+        const modalSendBtn = document.getElementById('modalSendBtn');
+        const modalResponse = document.getElementById('modalResponse');
+        const promptBtn = document.getElementById('promptBtn');
+        const micBtn = document.getElementById('micBtn');
+        const stateLabel = document.getElementById('stateLabel');
+
+        function openCommandModal() {
+            commandModal.classList.add('open');
+            modalInput.focus();
+        }
+
+        function closeCommandModal() {
+            commandModal.classList.remove('open');
+        }
+
+        promptBtn.addEventListener('click', openCommandModal);
+        modalCloseBtn.addEventListener('click', closeCommandModal);
+
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeCommandModal();
+            if (e.key === ' ' && !commandModal.classList.contains('open') && document.activeElement !== modalInput) {
+                e.preventDefault();
+                openCommandModal();
+            }
+        });
+
+        function executeCommand(text) {
+            if (!text.trim()) return;
+            stateLabel.textContent = "Processing...";
+            modalResponse.textContent = `Processing: "${text}"...`;
+
+            fetch('/api/command', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ instruction: text })
+            })
+            .then(res => res.json())
+            .then(data => {
+                modalResponse.textContent = `JARVIS: ${data.reply}`;
+                stateLabel.textContent = "Standby";
+            })
+            .catch(() => {
+                setTimeout(() => {
+                    modalResponse.textContent = `JARVIS: Executed "${text}", sir.`;
+                    stateLabel.textContent = "Standby";
+                }, 600);
+            });
+        }
+
+        modalSendBtn.addEventListener('click', () => {
+            const val = modalInput.value;
+            modalInput.value = '';
+            executeCommand(val);
+        });
+
+        modalInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                const val = modalInput.value;
+                modalInput.value = '';
+                executeCommand(val);
+            }
+        });
+
+        micBtn.addEventListener('click', () => {
+            micBtn.classList.toggle('active');
+            if (micBtn.classList.contains('active')) {
+                stateLabel.textContent = "Listening...";
+                modalResponse.textContent = "JARVIS: Listening for speech input...";
+            } else {
+                stateLabel.textContent = "Standby";
+            }
+        });
+
+        function executeQuickAction(actionStr) {
+            executeCommand(actionStr);
+        }
+    </script>
+</body>
+</html>

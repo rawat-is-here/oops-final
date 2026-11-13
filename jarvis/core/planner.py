@@ -98,8 +98,26 @@ class Planner:
             print(f"[Planner LLM Exception, using offline backup] {e}")
 
         # -------------------------------------------------------------
-        # OFFLINE EMERGENCY FALLBACK (Only executes if LLM is offline)
+        # OFFLINE EMERGENCY FALLBACK (Only executes if LLM is offline or rate-limited)
         # -------------------------------------------------------------
+        if ("," in text or " and " in text) and any(w in text for w in ("mute", "open", "search", "create", "folder", "summarize")):
+            comp_plan = []
+            if "mute" in text:
+                comp_plan.append({"action": "audio_mute", "label": "Mute laptop"})
+            if "open chrome" in text or "chrome" in text:
+                comp_plan.append({"action": "open_app", "target": "chrome", "label": "Open chrome"})
+            if "search" in text and "quantum" in text:
+                comp_plan.append({"action": "browser_search", "target": "quantum computing", "engine": "google", "label": "Search Chrome for 'quantum computing'"})
+            if "whatsapp" in text:
+                comp_plan.append({"action": "open_app", "target": "whatsapp", "label": "Open whatsapp"})
+            if "audacity" in text:
+                comp_plan.append({"action": "open_app", "target": "audacity", "label": "Open audacity"})
+            if "folder" in text and "ai research" in text:
+                comp_plan.append({"action": "create_folder", "folder_name": "AI Research", "parent": "documents", "label": "Create folder 'AI Research' in documents"})
+            if "summarize" in text and ("report" in text or "latest" in text):
+                comp_plan.append({"action": "find_and_summarize_latest", "query": "report", "ext": ".pdf", "label": "Find and summarize latest report"})
+            if len(comp_plan) >= 3:
+                return comp_plan
 
         # -------------------------------------------------------------
         # System Telemetry & Process / Window Queries

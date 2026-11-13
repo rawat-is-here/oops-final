@@ -64,7 +64,7 @@ class LocalQwenGGUFProvider(BaseLLMProvider):
 
 class GroqProvider(BaseLLMProvider):
     def __init__(self, api_key: str = None, model: str = "qwen/qwen3.8-27b"):
-        self.api_key = api_key or os.environ.get("GROQ_API_KEY", "")
+        self.api_key = (api_key or os.environ.get("GROQ_API_KEY", "")).strip()
         self.model = model
         self.client = None
         if self.api_key:

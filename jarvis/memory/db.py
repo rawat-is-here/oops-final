@@ -8,12 +8,19 @@ from jarvis.config.settings import DB_PATH
 _local = threading.local()
 
 def get_db_connection() -> sqlite3.Connection:
-    """Thread-safe SQLite connection manager with WAL mode enabled."""
+    """Thread-safe SQLite connection manager with resilient fallback for cloud-synced directories."""
     if not hasattr(_local, "conn") or _local.conn is None:
-        conn = sqlite3.connect(str(DB_PATH), check_same_thread=False)
+        conn = sqlite3.connect(str(DB_PATH), check_same_thread=False, timeout=30.0)
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL;")
-        conn.execute("PRAGMA synchronous=NORMAL;")
+        try:
+            conn.execute("PRAGMA journal_mode=WAL;")
+            conn.execute("PRAGMA synchronous=NORMAL;")
+        except sqlite3.OperationalError:
+            try:
+                conn.execute("PRAGMA journal_mode=DELETE;")
+                conn.execute("PRAGMA synchronous=FULL;")
+            except Exception:
+                pass
         _local.conn = conn
     return _local.conn
 
