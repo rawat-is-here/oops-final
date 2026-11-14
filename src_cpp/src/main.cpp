@@ -93,6 +93,31 @@ int main(int argc, char* argv[]) {
             std::string reply = RCher::Brain::getInstance().processInstruction(text);
             std::cout << reply << std::endl;
             return 0;
+        } else if (mode == "--evolve-write" && argc > 3) {
+            std::string relPathStr = argv[2];
+            std::string content = argv[3];
+            std::wstring wpath(relPathStr.begin(), relPathStr.end());
+            int ok = jarvis_evolution_write_file(wpath.c_str(), content.c_str());
+            std::cout << (ok ? "SUCCESS" : "FAILED") << std::endl;
+            return ok ? 0 : 1;
+        } else if (mode == "--evolve-read" && argc > 2) {
+            std::string relPathStr = argv[2];
+            std::wstring wpath(relPathStr.begin(), relPathStr.end());
+            char buf[8192] = {0};
+            int ok = jarvis_evolution_read_file(wpath.c_str(), buf, sizeof(buf));
+            if (ok) {
+                std::cout << buf << std::endl;
+            } else {
+                std::cout << "FAILED" << std::endl;
+            }
+            return ok ? 0 : 1;
+        } else if (mode == "--evolve-run" && argc > 2) {
+            std::string relPathStr = argv[2];
+            std::wstring wpath(relPathStr.begin(), relPathStr.end());
+            char outBuf[8192] = {0};
+            int ok = jarvis_evolution_execute_script(wpath.c_str(), outBuf, sizeof(outBuf));
+            std::cout << "EXIT_CODE: " << ok << "\n" << outBuf << std::endl;
+            return ok;
         } else if (mode == "--serve") {
             int port = (argc > 2) ? std::stoi(argv[2]) : 8765;
             if (RCher::IpcServer::getInstance().start(port)) {

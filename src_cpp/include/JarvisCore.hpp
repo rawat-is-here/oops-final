@@ -70,4 +70,10 @@ JARVIS_API void jarvis_hud_update(const wchar_t* status, const wchar_t* transcri
 JARVIS_API void jarvis_hud_pump_events();
 JARVIS_API void jarvis_hud_close();
 
+// Agentic Self-Evolution C ABI
+JARVIS_API int  jarvis_evolution_solve_task(const char* task_description, char* out_buf, int out_len);
+JARVIS_API int  jarvis_evolution_read_file(const wchar_t* rel_path, char* out_buf, int out_len);
+JARVIS_API int  jarvis_evolution_write_file(const wchar_t* rel_path, const char* content);
+JARVIS_API int  jarvis_evolution_execute_script(const wchar_t* rel_path, char* out_buf, int out_len);
+
 #endif // JARVIS_CORE_HPP

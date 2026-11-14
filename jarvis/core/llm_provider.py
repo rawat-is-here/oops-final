@@ -238,7 +238,11 @@ class LLMManager:
             "  {\"action\": \"get_running_tasks\"},\n"
             "  {\"action\": \"get_system_telemetry\"},\n"
             "  {\"action\": \"get_weather\", \"target\": \"<optional_location>\"},\n"
-            "  {\"action\": \"list_files_in_folder\", \"folder\": \"desktop\", \"ext\": \".txt\"}\n"
+            "  {\"action\": \"list_files_in_folder\", \"folder\": \"desktop\", \"ext\": \".txt\"},\n"
+            "  {\"action\": \"self_write_code\", \"path\": \"extensions/<name>.py\", \"code\": \"<python_code>\"},\n"
+            "  {\"action\": \"self_edit_code\", \"path\": \"<relative_path>\", \"target_block\": \"<old>\", \"replacement_block\": \"<new>\"},\n"
+            "  {\"action\": \"self_run_script\", \"path\": \"extensions/<name>.py\"},\n"
+            "  {\"action\": \"self_solve_task\", \"task\": \"<complex_unhandled_task_description>\"}\n"
             "]\n\n"
             "Example 1:\n"
             "Instruction: \"open whatsapp and write Hi to Tejas\"\n"
@@ -276,10 +280,16 @@ class LLMManager:
             "Example 10:\n"
             "Instruction: \"open a folder name demo days\"\n"
             "[{\"action\": \"open_folder\", \"target\": \"demo days\"}]\n\n"
-            "Example 8:\n"
-            "Instruction: \"so open the folder\"\n"
-            "[{\"action\": \"open_folder\", \"target\": \"demo days\"}]\n\n"
-            "Example 9:\n"
+            "Example 11:\n"
+            "Instruction: \"check if numpy is installed\" or \"check whether requests library is present\"\n"
+            "[{\"action\": \"self_solve_task\", \"task\": \"Check if python library is installed and print status\"}]\n\n"
+            "Example 12:\n"
+            "Instruction: \"install pandas\" or \"install package seaborn\"\n"
+            "[{\"action\": \"self_solve_task\", \"task\": \"Install python package using pip and report outcome\"}]\n\n"
+            "Example 13:\n"
+            "Instruction: \"write code to scrape top headlines and save to headlines.txt\"\n"
+            "[{\"action\": \"self_solve_task\", \"task\": \"Write and execute script inside Scratch se to scrape headlines\"}]\n\n"
+            "Example 14:\n"
             "Instruction: \"Hello jarvis who made you?\"\n"
             "[]\n\n"
             "CRITICAL: Always output a valid JSON array for the current instruction, even when prior conversation turns are shown for context. Do NOT generate conversational sentences.\n"
@@ -313,7 +323,8 @@ class LLMManager:
                 "find_and_summarize_latest", "open_project_in_vscode",
                 "find_project_files", "read_and_explain_file",
                 "list_active_windows", "get_running_tasks", "get_system_telemetry",
-                "get_weather", "list_files_in_folder"
+                "get_weather", "list_files_in_folder",
+                "self_write_code", "self_edit_code", "self_run_script", "self_solve_task"
             }
 
             validated = []

@@ -6,6 +6,7 @@
 #include "../include/SpeechSynthesizer.hpp"
 #include "../include/BrowserAutomation.hpp"
 #include "../include/HudWindow.hpp"
+#include "../include/SelfEvolution.hpp"
 #include <cstring>
 
 // Audio Implementations
@@ -214,4 +215,39 @@ void jarvis_hud_pump_events() {
 
 void jarvis_hud_close() {
     Jarvis::HudWindow::getInstance().close();
+}
+
+// Agentic Self-Evolution Implementation
+int jarvis_evolution_solve_task(const char* task_description, char* out_buf, int out_len) {
+    if (!task_description || !out_buf || out_len <= 0) return 0;
+    RCher::EvolutionResult res = RCher::SelfEvolution::getInstance().autonomouslySolveTask(task_description);
+    std::string finalStr = res.success ? res.output : res.message;
+    strncpy(out_buf, finalStr.c_str(), out_len - 1);
+    out_buf[out_len - 1] = '\0';
+    return res.success ? 1 : 0;
+}
+
+int jarvis_evolution_read_file(const wchar_t* rel_path, char* out_buf, int out_len) {
+    if (!rel_path || !out_buf || out_len <= 0) return 0;
+    std::string content;
+    if (!RCher::SelfEvolution::getInstance().readCodeFile(rel_path, content)) return 0;
+    strncpy(out_buf, content.c_str(), out_len - 1);
+    out_buf[out_len - 1] = '\0';
+    return 1;
+}
+
+int jarvis_evolution_write_file(const wchar_t* rel_path, const char* content) {
+    if (!rel_path || !content) return 0;
+    return RCher::SelfEvolution::getInstance().writeCodeFile(rel_path, content) ? 1 : 0;
+}
+
+int jarvis_evolution_execute_script(const wchar_t* rel_path, char* out_buf, int out_len) {
+    if (!rel_path) return -1;
+    RCher::EvolutionResult res = RCher::SelfEvolution::getInstance().executeScript(rel_path);
+    if (out_buf && out_len > 0) {
+        std::string finalStr = res.success ? res.output : res.message;
+        strncpy(out_buf, finalStr.c_str(), out_len - 1);
+        out_buf[out_len - 1] = '\0';
+    }
+    return res.success ? 0 : 1;
 }

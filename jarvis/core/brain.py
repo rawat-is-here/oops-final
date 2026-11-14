@@ -145,7 +145,17 @@ class Brain:
                     if recovered:
                         results[-1] = (step, True, recovery_note)
                     else:
-                        break
+                        # AGENTIC SELF-EVOLUTION: If built-in action failed, write custom code to solve it!
+                        from jarvis.core.self_evolution import self_evolution_engine
+                        print(f"[Brain Evolution] Attempting autonomous self-coding for failed task: {instruction}")
+                        evo_ok, evo_note = self_evolution_engine.autonomously_solve_unhandled_task(
+                            task_description=instruction,
+                            failure_context=note
+                        )
+                        if evo_ok:
+                            results[-1] = ({"action": "self_solve_task", "target": instruction}, True, evo_note)
+                        else:
+                            break
 
             # Record task in SQLite
             duration_ms = int((time.time() - start_time) * 1000)
@@ -491,6 +501,35 @@ class Brain:
                 memory_manager.record_activity("file_read", file_info["filename"], file_info["path"])
                 return True, f"Document '{file_info['filename']}': {summary_data['summary']}"
             return False, "document not found"
+
+        # Self-Evolution & Code Synthesis Actions (Restricted to 'Scratch se')
+        elif action == "self_write_code":
+            from jarvis.core.self_evolution import self_evolution_engine
+            rel_path = step.get("path") or step.get("target") or "extensions/custom_task.py"
+            code = step.get("code", "")
+            res = self_evolution_engine.write_code_file(rel_path, code)
+            return res["success"], res.get("message") or res.get("error", "Write failed")
+
+        elif action == "self_edit_code":
+            from jarvis.core.self_evolution import self_evolution_engine
+            rel_path = step.get("path") or step.get("target")
+            target_blk = step.get("target_block", "")
+            repl_blk = step.get("replacement_block", "")
+            res = self_evolution_engine.edit_code_file(rel_path, target_blk, repl_blk)
+            return res["success"], res.get("message") or res.get("error", "Edit failed")
+
+        elif action == "self_run_script":
+            from jarvis.core.self_evolution import self_evolution_engine
+            target = step.get("path") or step.get("target")
+            args = step.get("args", [])
+            ok, out = self_evolution_engine.execute_custom_script(target, args)
+            return ok, out
+
+        elif action == "self_solve_task":
+            from jarvis.core.self_evolution import self_evolution_engine
+            task_desc = step.get("task") or step.get("target") or str(step)
+            ok, out = self_evolution_engine.autonomously_solve_unhandled_task(task_desc)
+            return ok, out
 
         return False, f"unsupported action: {action}"
 

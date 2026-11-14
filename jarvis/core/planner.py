@@ -700,6 +700,34 @@ class Planner:
             plan.append({"action": "open_app", "target": app_target, "label": f"Launch {app_target}"})
             return plan
 
+        # -------------------------------------------------------------
+        # Agentic Self-Evolution & Package / Code Management
+        # "check if numpy is installed", "install pandas", "write code to..."
+        # -------------------------------------------------------------
+        if any(w in text for w in ("is installed", "check if", "check whether", "install package", "install library", "install pip", "pip install")) and any(p in text for p in ("library", "package", "python", "module", "installed", "install")):
+            plan.append({
+                "action": "self_solve_task",
+                "task": instruction,
+                "label": f"Synthesize and execute resolution for: {instruction}"
+            })
+            return plan
+
+        if any(text.startswith(prefix) for prefix in ("install ", "pip install ", "check package ", "check library ")):
+            plan.append({
+                "action": "self_solve_task",
+                "task": instruction,
+                "label": f"Synthesize and execute package task: {instruction}"
+            })
+            return plan
+
+        if any(w in text for w in ("write code", "create script", "write script", "make a python script", "synthesize code")):
+            plan.append({
+                "action": "self_solve_task",
+                "task": instruction,
+                "label": f"Autonomously synthesize code for: {instruction}"
+            })
+            return plan
+
         return plan
 
 planner = Planner()

@@ -12,7 +12,7 @@ set GXX=C:\MinGW\bin\g++.exe
 set CXXFLAGS=-O3 -std=c++14 -Wall -Wno-unknown-pragmas
 set INCLUDES=-Iinclude
 set LIBS=-lws2_32 -lwininet -lole32 -loleaut32 -lpsapi -luser32 -lshell32 -lgdi32
-set SOURCES=src\sqlite3.o src\AudioEngine.cpp src\OsEngine.cpp src\InputEngine.cpp src\MemoryEngine.cpp src\SpeechSynthesizer.cpp src\BrowserAutomation.cpp src\HudWindow.cpp src\HttpClient.cpp src\Brain.cpp src\IpcServer.cpp src\JarvisCore.cpp
+set SOURCES=src\sqlite3.o src\AudioEngine.cpp src\OsEngine.cpp src\InputEngine.cpp src\MemoryEngine.cpp src\SpeechSynthesizer.cpp src\BrowserAutomation.cpp src\HudWindow.cpp src\HttpClient.cpp src\Brain.cpp src\IpcServer.cpp src\SelfEvolution.cpp src\JarvisCore.cpp
 
 echo [1/2] Building standalone jarvis_core.exe...
 %GXX% %CXXFLAGS% %INCLUDES% %SOURCES% src\main.cpp -o bin\jarvis_core.exe %LIBS%
