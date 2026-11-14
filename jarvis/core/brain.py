@@ -198,7 +198,8 @@ class Brain:
         # Media Playback & Controls
         elif action == "play_media":
             platform = step.get("platform", "auto")
-            ok, note = media_engine.play(str(target), platform=platform)
+            song_target = step.get("target") or step.get("query") or target or ""
+            ok, note = media_engine.play(str(song_target), platform=platform)
             return ok, note
 
         elif action == "media_control":

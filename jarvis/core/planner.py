@@ -47,6 +47,13 @@ class Planner:
             return [{"action": "audio_set_volume", "target": 70, "label": "Set volume to 70% (offline)"}]
         if "volume down" in text:
             return [{"action": "audio_set_volume", "target": 30, "label": "Set volume to 30% (offline)"}]
+        if text.startswith("play ") or text.startswith("listen to "):
+            target = text.replace("play ", "").replace("listen to ", "").strip()
+            return [{"action": "play_media", "target": target, "platform": "auto", "label": f"Play '{target}' (offline)"}]
+        if any(w in text for w in ("pause music", "pause song")):
+            return [{"action": "media_control", "command": "pause", "label": "Pause media (offline)"}]
+        if any(w in text for w in ("resume music", "resume song")):
+            return [{"action": "media_control", "command": "resume", "label": "Resume media (offline)"}]
 
         # If offline and unable to plan, hand over to self-solve / local execution
         return plan

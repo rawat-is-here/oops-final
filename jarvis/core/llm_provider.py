@@ -330,8 +330,11 @@ class LLMManager:
                 return None
 
             valid_actions = {
+                "play_media", "media_control",
                 "audio_mute", "audio_unmute", "audio_set_volume",
+                "draft_email", "send_whatsapp", "send_telegram",
                 "open_app", "close_app", "close_all_apps", "close_unnecessary_apps",
+                "switch_app", "minimize_app", "maximize_app",
                 "browser_open_url", "browser_search", "browser_switch_tab", "browser_close_tab",
                 "search_folders", "open_folder", "search_files", "create_folder", "create_file",
                 "open_file_in_editor", "edit_file",
@@ -339,6 +342,7 @@ class LLMManager:
                 "find_project_files", "read_and_explain_file",
                 "list_active_windows", "get_running_tasks", "get_system_telemetry",
                 "get_weather", "list_files_in_folder",
+                "save_preference", "list_preferences",
                 "self_write_code", "self_edit_code", "self_run_script", "self_solve_task"
             }
 
