@@ -230,6 +230,9 @@ class LLMManager:
             "  {\"action\": \"open_folder\", \"target\": \"<folder_name_or_path>\"},\n"
             "  {\"action\": \"search_files\", \"target\": \"<file_name>\"},\n"
             "  {\"action\": \"create_folder\", \"folder_name\": \"<name>\", \"parent\": \"documents\"},\n"
+             "  {\"action\": \"create_file\", \"filename\": \"<name.txt>\", \"folder\": \"<optional_folder_path>\", \"content\": \"<text>\"},\n"
+            "  {\"action\": \"edit_file\", \"filename\": \"<file_name_or_query>\", \"folder\": \"<optional_folder>\", \"instruction\": \"<what_to_change_or_add>\", \"target_block\": \"<optional_old_text>\", \"replacement_block\": \"<optional_new_text>\"},\n"
+            "  {\"action\": \"open_file_in_editor\", \"target\": \"<file_name_or_query>\", \"folder\": \"<optional_folder>\"},\n"
             "  {\"action\": \"find_and_summarize_latest\", \"query\": \"report\", \"ext\": \".pdf\"},\n"
             "  {\"action\": \"open_project_in_vscode\", \"target\": \"<project_name>\"},\n"
             "  {\"action\": \"find_project_files\", \"ext\": \".py\"},\n"
@@ -290,16 +293,27 @@ class LLMManager:
             "Instruction: \"write code to scrape top headlines and save to headlines.txt\"\n"
             "[{\"action\": \"self_solve_task\", \"task\": \"Write and execute script inside Scratch se to scrape headlines\"}]\n\n"
             "Example 14:\n"
+            "Instruction: \"in that particular folder create a text file\" or \"create a text file in that folder\"\n"
+            "[{\"action\": \"create_file\", \"filename\": \"notes.txt\", \"folder\": \"<referenced_folder_path>\"}]\n\n"
+            "Example 15:\n"
+            "Instruction: \"in that folder there is an hod html file edit it\" or \"edit the hud file in that folder\"\n"
+            "[{\"action\": \"edit_file\", \"filename\": \"hud.html\", \"folder\": \"<referenced_folder_path>\"}]\n\n"
+            "Example 16:\n"
             "Instruction: \"Hello jarvis who made you?\"\n"
             "[]\n\n"
             "CRITICAL: Always output a valid JSON array for the current instruction, even when prior conversation turns are shown for context. Do NOT generate conversational sentences.\n"
         )
 
         try:
+            from jarvis.memory.memory_manager import memory_manager
             context_str = ""
+            last_fld = memory_manager.get_last_opened_folder()
+            if last_fld:
+                context_str += f"Active Referenced Folder in Context: \"{last_fld['entity_path']}\" (named '{last_fld['entity_name']}')\n"
+
             if history:
                 recent_turns = [f"{t['role'].capitalize()}: {t['content']}" for t in history[-4:]]
-                context_str = "Recent Conversation Context (for resolving references like 'that', 'so open the folder'):\n" + "\n".join(recent_turns) + "\n\n"
+                context_str += "Recent Conversation Context (for resolving references like 'that folder', 'in that particular folder'):\n" + "\n".join(recent_turns) + "\n\n"
 
             user_prompt = f"{context_str}Current Instruction: \"{instruction}\""
             raw = self.provider.generate(
@@ -319,7 +333,8 @@ class LLMManager:
                 "audio_mute", "audio_unmute", "audio_set_volume",
                 "open_app", "close_app", "close_all_apps", "close_unnecessary_apps",
                 "browser_open_url", "browser_search", "browser_switch_tab", "browser_close_tab",
-                "search_folders", "open_folder", "search_files", "create_folder",
+                "search_folders", "open_folder", "search_files", "create_folder", "create_file",
+                "open_file_in_editor", "edit_file",
                 "find_and_summarize_latest", "open_project_in_vscode",
                 "find_project_files", "read_and_explain_file",
                 "list_active_windows", "get_running_tasks", "get_system_telemetry",
@@ -331,8 +346,16 @@ class LLMManager:
             for item in parsed:
                 if isinstance(item, dict) and item.get("action") in valid_actions:
                     act = item["action"]
+                    # Resolve folder placeholder if any
+                    fld = item.get("folder")
+                    if fld and ("<" in str(fld) or "referenced" in str(fld).lower()):
+                        if last_fld:
+                            item["folder"] = last_fld["entity_path"]
+                        else:
+                            from jarvis.config.settings import WORKSPACE_DIR
+                            item["folder"] = str(WORKSPACE_DIR)
                     if "label" not in item:
-                        target = item.get("target") or item.get("folder_name") or ""
+                        target = item.get("target") or item.get("filename") or item.get("folder_name") or ""
                         item["label"] = f"{act.replace('_', ' ').capitalize()} {target}".strip()
                     validated.append(item)
             return validated

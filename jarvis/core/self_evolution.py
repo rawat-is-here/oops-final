@@ -239,8 +239,20 @@ class SelfEvolutionEngine:
         Agentic Self-Evolution: When R-CHER cannot do a task out-of-the-box,
         it uses the LLM to write a standalone Python solution inside 'extensions/',
         tests it, executes it, and returns the real result to the user.
+        Context-aware: Injects active folder paths and real existing files.
         """
         from jarvis.core.llm_provider import llm_manager
+        from jarvis.memory.memory_manager import memory_manager
+
+        # Determine target directory context
+        last_fld = memory_manager.get_last_opened_folder()
+        active_dir = last_fld["entity_path"] if last_fld and os.path.exists(last_fld["entity_path"]) else str(self.root_path)
+
+        # Inspect real directory files to resolve speech-to-text ambiguity
+        try:
+            available_files = [f for f in os.listdir(active_dir) if not f.startswith(".")][:30]
+        except Exception:
+            available_files = []
 
         # Sanitize task name for script filename
         safe_name = "".join(c if c.isalnum() else "_" for c in task_description[:30].strip().lower()).strip("_")
@@ -248,17 +260,23 @@ class SelfEvolutionEngine:
         script_path = self.extensions_path / script_name
 
         system_prompt = (
-            "You are the autonomous self-coding engine for R-CHER.\n"
+            "You are the autonomous self-coding engine for R-CHER desktop assistant.\n"
             "The user asked for a task that is not covered by built-in commands.\n"
             "Generate a robust, self-contained, complete Python script to accomplish this task on Windows.\n"
             "Rules:\n"
             "1. Output ONLY valid executable Python code. No markdown fences, no conversational text.\n"
-            "2. Print the final result clearly to stdout using print().\n"
-            "3. Catch exceptions and print meaningful error messages.\n"
-            "4. Script must run non-interactively.\n"
+            "2. Directory & File Awareness: The script must operate within the active directory. "
+            "Resolve speech-to-text phonetic variations (e.g. user says 'hod' but file is 'hud.html') by checking existing files.\n"
+            "3. If editing or modifying a file, ensure changes are written safely to disk with utf-8 encoding.\n"
+            "4. Print the final result clearly to stdout using print().\n"
+            "5. Catch exceptions and print meaningful error messages.\n"
+            "6. Script must run non-interactively.\n"
         )
 
         user_prompt = f"Task to solve: \"{task_description}\"\n"
+        user_prompt += f"Active directory: {active_dir}\n"
+        if available_files:
+            user_prompt += f"Existing files in directory: {available_files}\n"
         if failure_context:
             user_prompt += f"Prior attempt note: {failure_context}\n"
         user_prompt += "Write the complete standalone Python script:"

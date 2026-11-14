@@ -483,6 +483,25 @@ class Brain:
                 return True, f"created directory '{folder_name}' in {parent_key} at {target_path}"
             return False, f"failed to create directory '{folder_name}'"
 
+        elif action == "create_file":
+            filename = step.get("filename") or step.get("target") or "new_text_file.txt"
+            folder_path = step.get("folder") or step.get("parent")
+            if not folder_path or "<" in str(folder_path):
+                last_fld = memory_manager.get_last_opened_folder()
+                if last_fld:
+                    folder_path = last_fld["entity_path"]
+                else:
+                    from jarvis.config.settings import WORKSPACE_DIR
+                    folder_path = str(WORKSPACE_DIR)
+            content = step.get("content", "")
+            res = file_engine.create_file(filename=filename, folder_path=folder_path, content=content)
+            if res.get("success"):
+                fname = res.get("filename", filename)
+                fpath = res.get("path", "")
+                memory_manager.record_activity("file_write", fname, fpath)
+                return True, f"created file '{fname}' at {fpath}"
+            return False, f"failed to create file '{filename}': {res.get('error', 'Unknown error')}"
+
         elif action == "read_and_explain_file":
             target = step.get("target")
             if target and os.path.isabs(target) and os.path.exists(target):
@@ -501,6 +520,43 @@ class Brain:
                 memory_manager.record_activity("file_read", file_info["filename"], file_info["path"])
                 return True, f"Document '{file_info['filename']}': {summary_data['summary']}"
             return False, "document not found"
+
+        elif action == "open_file_in_editor":
+            filename = step.get("filename") or step.get("target") or ""
+            folder_path = step.get("folder")
+            if not folder_path or "<" in str(folder_path):
+                last_fld = memory_manager.get_last_opened_folder()
+                if last_fld:
+                    folder_path = last_fld["entity_path"]
+                else:
+                    from jarvis.config.settings import WORKSPACE_DIR
+                    folder_path = str(WORKSPACE_DIR)
+            ok, note = file_engine.open_file_in_editor(filename, folder_path=folder_path)
+            return ok, note
+
+        elif action == "edit_file":
+            filename = step.get("filename") or step.get("target") or ""
+            folder_path = step.get("folder")
+            if not folder_path or "<" in str(folder_path):
+                last_fld = memory_manager.get_last_opened_folder()
+                if last_fld:
+                    folder_path = last_fld["entity_path"]
+                else:
+                    from jarvis.config.settings import WORKSPACE_DIR
+                    folder_path = str(WORKSPACE_DIR)
+            target_blk = step.get("target_block", "")
+            repl_blk = step.get("replacement_block", "")
+            append_txt = step.get("append_text", "")
+            instr = step.get("instruction") or step.get("task") or step.get("label", "")
+            ok, note = file_engine.edit_file(
+                filename_or_query=filename,
+                folder_path=folder_path,
+                target_block=target_blk,
+                replacement_block=repl_blk,
+                append_text=append_txt,
+                instruction=instr
+            )
+            return ok, note
 
         # Self-Evolution & Code Synthesis Actions (Restricted to 'Scratch se')
         elif action == "self_write_code":
@@ -603,6 +659,8 @@ class Brain:
                 return f"{note.capitalize()}."
             if action == "create_folder" and ok:
                 return f"{note.capitalize()}."
+            if action == "create_file" and ok:
+                return f"{note.capitalize()}, sir."
             if action == "find_project_files" and ok:
                 return f"{note.capitalize()}."
             if action in ("list_active_windows", "get_running_tasks", "get_system_telemetry") and ok:

@@ -57,78 +57,75 @@ std::vector<PlanStep> Brain::planLocal(const std::string& userInstruction) {
     std::vector<PlanStep> plan;
     std::string text = toLower(trim(userInstruction));
 
-    // 1. Audio Control
-    if (text == "mute" || text == "mute volume" || text == "mute sound") {
-        plan.push_back({ "audio_mute", "", "", "", "", "", "", 0, false, "Mute master volume" });
-        return plan;
-    }
-    if (text == "unmute" || text == "unmute volume" || text == "unmute sound") {
-        plan.push_back({ "audio_unmute", "", "", "", "", "", "", 0, false, "Unmute master volume" });
-        return plan;
-    }
-    std::smatch m;
-    if (std::regex_search(text, m, std::regex(R"((?:set|change)\s+(?:the\s+)?volume\s+(?:to\s+)?(\d+))"))) {
-        int level = std::stoi(m[1].str());
-        plan.push_back({ "audio_set_volume", "", "", "", "", "", "", level, false, "Set volume" });
-        return plan;
-    }
+    try {
+        // 1. Audio Control
+        if (text == "mute" || text == "mute volume" || text == "mute sound") {
+            plan.push_back({ "audio_mute", "", "", "", "", "", "", 0, false, "Mute master volume" });
+            return plan;
+        }
+        if (text == "unmute" || text == "unmute volume" || text == "unmute sound") {
+            plan.push_back({ "audio_unmute", "", "", "", "", "", "", 0, false, "Unmute master volume" });
+            return plan;
+        }
+        std::smatch m;
+        if (std::regex_search(text, m, std::regex(R"((?:set|change)\s+(?:the\s+)?volume\s+(?:to\s+)?(\d+))"))) {
+            int level = std::stoi(m[1].str());
+            plan.push_back({ "audio_set_volume", "", "", "", "", "", "", level, false, "Set volume" });
+            return plan;
+        }
 
-    // 2. Open / Play Specific Files (docx, xlsx, pptx, wav, mp4, etc.)
-    if (std::regex_search(text, m, std::regex(R"((?:open|launch|run|play)\s+(?:a\s+)?(?:file|doc|document|song|video|audio)?(?:\s+named|\s+called|\s+name)?\s*["']?([^"']+\.(?:docx?|xlsx?|pptx?|pdf|txt|csv|mp4|mkv|avi|mov|mp3|wav|flac|py|json|png|jpg))["']?)"))) {
-        std::string fname = trim(m[1].str());
-        plan.push_back({ "open_file", fname, "", "", "", "", "", 0, false, "Open file " + fname });
-        return plan;
-    }
-
-    // Explicit "open file X"
-    if (std::regex_search(text, m, std::regex(R"((?:open|launch)\s+(?:the\s+|a\s+)?(?:file|document)(?:\s+named|\s+called|\s+name)?\s+["']?([^"']+)["']?)"))) {
-        if (text.find("folder") == std::string::npos && text.find("directory") == std::string::npos) {
+        // 2. Open / Play Specific Files (docx, xlsx, pptx, wav, mp4, etc.)
+        if (std::regex_search(text, m, std::regex(R"((?:open|launch|run|play)\s+.*?\b([a-zA-Z0-9_ -]+\.(?:docx?|xlsx?|pptx?|pdf|txt|csv|mp4|mkv|avi|mov|mp3|wav|flac|py|json|png|jpg))\b)"))) {
             std::string fname = trim(m[1].str());
             plan.push_back({ "open_file", fname, "", "", "", "", "", 0, false, "Open file " + fname });
             return plan;
         }
-    }
 
-    // 3. Open Folder: "open folder demo days", "open directory X"
-    if (std::regex_search(text, m, std::regex(R"((?:open|launch)\s+(?:a\s+)?(?:folder|directory)(?:\s+named|\s+called|\s+name)?\s+["']?([^"']+)["']?)"))) {
-        if (text.find("file") == std::string::npos) {
-            std::string folderName = trim(m[1].str());
-            plan.push_back({ "open_folder", folderName, "", "", "", "", "", 0, false, "Open folder " + folderName });
+        // 3. Open Folder: "open folder demo days", "open directory X"
+        if (std::regex_search(text, m, std::regex(R"((?:open|launch)\s+(?:a\s+)?(?:folder|directory)(?:\s+named|\s+called|\s+name)?\s+(.+))"))) {
+            if (text.find("file") == std::string::npos) {
+                std::string folderName = trim(m[1].str());
+                plan.push_back({ "open_folder", folderName, "", "", "", "", "", 0, false, "Open folder " + folderName });
+                return plan;
+            }
+        }
+
+        // 4. Media Playback (Spotify / YouTube)
+        if (std::regex_search(text, m, std::regex(R"((?:play|listen\s+to)\s+(?:song\s+|music\s+|track\s+)?(.+))"))) {
+            std::string target = trim(m[1].str());
+            if (target.find("spotify") != std::string::npos) {
+                size_t p = target.find("spotify");
+                target.erase(p, 7);
+                target = trim(target);
+                plan.push_back({ "play_media", target, "spotify", "", "", "", "", 0, false, "Play " + target + " on Spotify" });
+                return plan;
+            }
+            if (target.find("youtube") != std::string::npos) {
+                size_t p = target.find("youtube");
+                target.erase(p, 7);
+                target = trim(target);
+                plan.push_back({ "play_media", target, "youtube", "", "", "", "", 0, false, "Play " + target + " on YouTube" });
+                return plan;
+            }
+            plan.push_back({ "play_media", target, "auto", "", "", "", "", 0, false, "Play " + target });
             return plan;
         }
-    }
 
-    // 4. Media Playback (Spotify / YouTube)
-    if (std::regex_search(text, m, std::regex(R"((?:play|listen\s+to)\s+(?:song\s+|music\s+|track\s+)?["']?([^"']+)["']?)"))) {
-        std::string target = trim(m[1].str());
-        if (target.find("spotify") != std::string::npos) {
-            target = std::regex_replace(target, std::regex(R"(\bspotify\b)"), "");
-            target = trim(target);
-            plan.push_back({ "play_media", target, "spotify", "", "", "", "", 0, false, "Play " + target + " on Spotify" });
+        // 5. Browser Web Search
+        if (std::regex_search(text, m, std::regex(R"((?:search|google|look\s+up)\s+(?:for\s+)?(.+))"))) {
+            std::string query = trim(m[1].str());
+            plan.push_back({ "browser_search", query, "", "", "", "", "", 0, true, "Search Google for " + query });
             return plan;
         }
-        if (target.find("youtube") != std::string::npos) {
-            target = std::regex_replace(target, std::regex(R"(\byoutube\b)"), "");
-            target = trim(target);
-            plan.push_back({ "play_media", target, "youtube", "", "", "", "", 0, false, "Play " + target + " on YouTube" });
+
+        // 6. Generic App Launcher
+        if (std::regex_search(text, m, std::regex(R"((?:open|launch|start)\s+([a-zA-Z0-9_ -]+))"))) {
+            std::string app = trim(m[1].str());
+            plan.push_back({ "open_app", app, "", "", "", "", "", 0, false, "Launch " + app });
             return plan;
         }
-        plan.push_back({ "play_media", target, "auto", "", "", "", "", 0, false, "Play " + target });
-        return plan;
-    }
-
-    // 5. Browser Web Search
-    if (std::regex_search(text, m, std::regex(R"((?:search|google|look\s+up)\s+(?:for\s+)?["']?([^"']+)["']?)"))) {
-        std::string query = trim(m[1].str());
-        plan.push_back({ "browser_search", query, "", "", "", "", "", 0, true, "Search Google for " + query });
-        return plan;
-    }
-
-    // 6. Generic App Launcher
-    if (std::regex_search(text, m, std::regex(R"((?:open|launch|start)\s+([a-zA-Z0-9_\-\s]+))"))) {
-        std::string app = trim(m[1].str());
-        plan.push_back({ "open_app", app, "", "", "", "", "", 0, false, "Launch " + app });
-        return plan;
+    } catch (...) {
+        // Safe regex fallback: proceed to LLM query
     }
 
     return plan;

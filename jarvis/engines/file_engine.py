@@ -303,6 +303,197 @@ class FileEngine:
         )
         return target_path
 
+    def create_file(self, filename: str, folder_path: str = None, content: str = "") -> dict:
+        """
+        Create a new file within the target folder (or user's Desktop/Documents/Workspace).
+        Level 3 (Modification) operation.
+        """
+        if folder_path is None or not os.path.exists(folder_path):
+            from jarvis.config.settings import WORKSPACE_DIR
+            folder_path = str(WORKSPACE_DIR)
+
+        # Normalize filename
+        clean_name = os.path.basename(filename).strip()
+        if not clean_name:
+            clean_name = "new_text_file.txt"
+        elif not os.path.splitext(clean_name)[1]:
+            clean_name += ".txt"
+
+        target_path = os.path.normpath(os.path.join(folder_path, clean_name))
+        security_manager.check_permission("create_file", PermissionLevel.MODIFICATION, target=target_path)
+
+        try:
+            with open(target_path, "w", encoding="utf-8") as f:
+                f.write(content)
+            verified = os.path.exists(target_path)
+            audit_logger.log(
+                "create_file",
+                PermissionLevel.MODIFICATION,
+                "SUCCESS" if verified else "FAILED",
+                target_path,
+                f"Created file with {len(content)} chars"
+            )
+            return {"success": verified, "path": target_path, "filename": clean_name}
+        except Exception as e:
+            audit_logger.log("create_file", PermissionLevel.MODIFICATION, "FAILED", target_path, str(e))
+            return {"success": False, "error": str(e)}
+
+    def resolve_file_in_folder(self, filename_or_query: str, folder_path: str = None) -> str | None:
+        """
+        Intelligently resolves a file inside a target folder.
+        Handles speech-to-text phonetic variations (e.g., 'hod' -> 'hud'),
+        fuzzy matches, and extension detection.
+        """
+        import difflib
+        if folder_path is None or not os.path.exists(folder_path):
+            from jarvis.config.settings import WORKSPACE_DIR
+            folder_path = str(WORKSPACE_DIR)
+
+        query = filename_or_query.strip().lower()
+        # Direct check
+        direct = os.path.join(folder_path, filename_or_query.strip())
+        if os.path.exists(direct) and os.path.isfile(direct):
+            return direct
+
+        try:
+            files = [f for f in os.listdir(folder_path) if os.path.isfile(os.path.join(folder_path, f))]
+        except Exception:
+            return None
+
+        if not files:
+            return None
+
+        # 1. Exact case-insensitive match
+        for f in files:
+            if f.lower() == query:
+                return os.path.join(folder_path, f)
+
+        # 2. Extract potential extension from query (e.g. 'html', 'txt', 'py', 'json', 'bat')
+        detected_ext = None
+        for ext in (".html", ".htm", ".txt", ".py", ".json", ".md", ".bat", ".css", ".js"):
+            if ext in query or ext.strip(".") in query.split():
+                detected_ext = ext
+                break
+
+        # 3. Substring match
+        words = [w for w in query.replace(".", " ").split() if len(w) > 2 and w not in ("file", "document", "the", "that", "there", "edit")]
+        for f in files:
+            f_low = f.lower()
+            if any(w in f_low for w in words):
+                if detected_ext is None or f_low.endswith(detected_ext):
+                    return os.path.join(folder_path, f)
+
+        # 4. Extension-only match if only 1 file with that extension exists
+        if detected_ext:
+            ext_matches = [f for f in files if f.lower().endswith(detected_ext)]
+            if len(ext_matches) == 1:
+                return os.path.join(folder_path, ext_matches[0])
+
+        # 5. Fuzzy string similarity match
+        close = difflib.get_close_matches(query, [f.lower() for f in files], n=1, cutoff=0.4)
+        if close:
+            for f in files:
+                if f.lower() == close[0]:
+                    return os.path.join(folder_path, f)
+
+        return None
+
+    def open_file_in_editor(self, filename_or_query: str, folder_path: str = None) -> tuple[bool, str]:
+        """
+        Opens a target file in the user's default code or text editor (VS Code, Notepad, or system default).
+        """
+        import subprocess
+        target_path = self.resolve_file_in_folder(filename_or_query, folder_path)
+        if not target_path or not os.path.exists(target_path):
+            return False, f"File matching '{filename_or_query}' was not found in folder."
+
+        fname = os.path.basename(target_path)
+        # Try opening in VS Code first, then default OS application
+        try:
+            subprocess.Popen(["code", target_path], shell=True)
+            return True, f"Opened '{fname}' in VS Code for editing, sir."
+        except Exception:
+            pass
+
+        try:
+            os.startfile(target_path)
+            return True, f"Opened '{fname}' in default editor, sir."
+        except Exception as e:
+            return False, f"Failed to open '{fname}' in editor: {e}"
+
+    def edit_file(self, filename_or_query: str, folder_path: str = None, target_block: str = "", replacement_block: str = "", append_text: str = "", instruction: str = "") -> tuple[bool, str]:
+        """
+        Programmatically modifies inside content of a file.
+        Supports:
+        1. Exact substring replacements: target_block -> replacement_block.
+        2. Semantic natural-language modifications: uses LLM to inspect actual file content
+           and locate exact block to modify (e.g. changing title, styling, buttons, or text).
+        3. Appending content.
+        4. Opening in editor if no modification details are given.
+        """
+        import json
+        import re
+        target_path = self.resolve_file_in_folder(filename_or_query, folder_path)
+        if not target_path or not os.path.exists(target_path):
+            return False, f"File matching '{filename_or_query}' was not found in folder."
+
+        fname = os.path.basename(target_path)
+        try:
+            with open(target_path, "r", encoding="utf-8", errors="replace") as f:
+                content = f.read()
+
+            new_content = None
+
+            # 1. Direct exact replacement
+            if target_block and target_block in content and "<" not in target_block:
+                new_content = content.replace(target_block, replacement_block, 1)
+
+            # 2. Semantic replacement via LLM file inspection
+            elif instruction or target_block or replacement_block:
+                try:
+                    from jarvis.core.llm_provider import llm_manager
+                    prompt_task = instruction or f"Replace {target_block} with {replacement_block}"
+                    snippet = content[:8000]
+                    prompt = (
+                        f"Task: {prompt_task}\n"
+                        f"Locate the exact block in the file to modify and generate the replacement.\n"
+                        f"Return ONLY valid JSON with keys \"old_block\" and \"new_block\". No commentary.\n\n"
+                        f"File Content (first section):\n{snippet}"
+                    )
+                    res = llm_manager.provider.generate(
+                        prompt=prompt,
+                        system_prompt="You are an expert code editor. Output valid JSON only with keys old_block and new_block.",
+                        max_tokens=600,
+                        temperature=0.1
+                    )
+                    m = re.search(r'\{.*\}', res, re.DOTALL)
+                    if m:
+                        data = json.loads(m.group(0))
+                        old_blk = data.get("old_block", "")
+                        new_blk = data.get("new_block", "")
+                        if old_blk and old_blk in content:
+                            new_content = content.replace(old_blk, new_blk, 1)
+                except Exception as llm_err:
+                    print(f"[FileEngine Semantic Edit Error] {llm_err}")
+
+            # 3. Append text
+            if new_content is None and append_text:
+                if not content.endswith("\n"):
+                    content += "\n"
+                new_content = content + append_text + "\n"
+
+            # 4. If no content modification was successfully made, open in editor for user
+            if new_content is None:
+                return self.open_file_in_editor(filename_or_query, folder_path)
+
+            with open(target_path, "w", encoding="utf-8") as f:
+                f.write(new_content)
+
+            audit_logger.log("edit_file", PermissionLevel.MODIFICATION, "SUCCESS", target_path, "Modified file inside content")
+            return True, f"Successfully updated inside content of '{fname}', sir."
+        except Exception as e:
+            return False, f"Failed to edit '{fname}': {e}"
+
     def index_files(self):
         """Index all files in authorized folders into SQLite file_index for instant retrieval."""
         security_manager.check_permission("index_files", PermissionLevel.READ)
