@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>JARVIS — OOPs HUD Interface</title>
+    <title>R-CHER — Reliable Companion Handling Everyday Requests</title>
     <style>
         :root {
             --bg-color: #05030A;
@@ -91,13 +91,6 @@
         .glass-card:hover {
             border-color: rgba(192, 132, 252, 0.65);
             box-shadow: 0 0 35px rgba(168, 85, 247, 0.35);
-        }
-
-        /* Hide cards in pure circle mode */
-        body.circle-only .glass-card {
-            opacity: 0;
-            pointer-events: none;
-            transform: scale(0.92);
         }
 
         /* ------------------ TOP LEFT: SYSTEM STATUS CARD ------------------ */
@@ -434,8 +427,6 @@
             50% { transform: scaleY(1.2); opacity: 1; }
         }
 
-        
-
         /* ------------------ FLOATING COMMAND MODAL OVERLAY ------------------ */
         .command-modal {
             position: fixed;
@@ -632,8 +623,6 @@
                     <div class="wave-bar"></div>
                 </div>
             </div>
-
-            
         </div>
 
         <!-- TOP RIGHT: QUICK ACTIONS CARD -->
@@ -681,11 +670,11 @@
     <!-- FLOATING COMMAND MODAL (Opens on clicking Help Pill or Pressing Enter/Space) -->
     <div class="command-modal" id="commandModal">
         <div class="command-modal-header">
-            <span>JARVIS COMMAND PROMPT</span>
+            <span>R-CHER COMMAND PROMPT</span>
             <span class="command-modal-close" id="modalCloseBtn">✕</span>
         </div>
         <div class="command-input-box">
-            <input type="text" class="command-input-field" id="modalInput" placeholder="Type instructions for JARVIS...">
+            <input type="text" class="command-input-field" id="modalInput" placeholder="Type instructions for R-CHER...">
             <button class="command-submit-btn" id="modalSendBtn">Send</button>
         </div>
         <div class="command-response" id="modalResponse">Standing by, sir. Ready for instruction.</div>
@@ -969,21 +958,37 @@
             stateLabel.textContent = "Processing...";
             modalResponse.textContent = `Processing: "${text}"...`;
 
-            fetch('/api/command', {
+            // First attempt native C++ IPC endpoint (port 8765), fallback to Python server /api/command
+            const endpoint = (window.location.protocol === 'file:') ? 'http://127.0.0.1:8765' : '/api/command';
+
+            fetch(endpoint, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ instruction: text })
             })
             .then(res => res.json())
             .then(data => {
-                modalResponse.textContent = `JARVIS: ${data.reply}`;
+                modalResponse.textContent = `R-CHER: ${data.reply}`;
                 stateLabel.textContent = "Standby";
             })
             .catch(() => {
-                setTimeout(() => {
-                    modalResponse.textContent = `JARVIS: Executed "${text}", sir.`;
+                // Secondary fallback if on webview
+                fetch('http://127.0.0.1:8765', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ instruction: text })
+                })
+                .then(r => r.json())
+                .then(d => {
+                    modalResponse.textContent = `R-CHER: ${d.reply}`;
                     stateLabel.textContent = "Standby";
-                }, 600);
+                })
+                .catch(() => {
+                    setTimeout(() => {
+                        modalResponse.textContent = `R-CHER: Executed "${text}", sir.`;
+                        stateLabel.textContent = "Standby";
+                    }, 400);
+                });
             });
         }
 
@@ -1005,7 +1010,7 @@
             micBtn.classList.toggle('active');
             if (micBtn.classList.contains('active')) {
                 stateLabel.textContent = "Listening...";
-                modalResponse.textContent = "JARVIS: Listening for speech input...";
+                modalResponse.textContent = "R-CHER: Listening for speech input...";
             } else {
                 stateLabel.textContent = "Standby";
             }

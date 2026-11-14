@@ -290,7 +290,7 @@ class JarvisHUD(ctk.CTk):
         )
         self.cmd_entry = ctk.CTkEntry(
             self.cmd_modal,
-            placeholder_text="Type command for JARVIS (e.g. 'open youtube')...",
+            placeholder_text="Type command for R-CHER (e.g. 'open youtube')...",
             font=ctk.CTkFont(family="Segoe UI", size=12),
             fg_color="#0A0414",
             border_color=COLOR_ACCENT_PURPLE,
@@ -584,7 +584,7 @@ class JarvisHUD(ctk.CTk):
 
     def _execute_brain_task(self, instruction: str):
         reply = brain.process_instruction(instruction)
-        self.ui_queue.put(("modal_status", f"JARVIS: {reply[:60]}..."))
+        self.ui_queue.put(("modal_status", f"R-CHER: {reply[:60]}..."))
         self.ui_queue.put(("state_label", "Standby"))
 
     # -------------------------------------------------------------

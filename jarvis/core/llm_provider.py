@@ -170,10 +170,12 @@ class LLMManager:
     def synthesize(self, user_instruction: str, context: str = "") -> str:
         from jarvis.memory.conversation_manager import conversation_manager
         system_prompt = (
-            "You are JARVIS, Tony Stark's sophisticated personal AI desktop assistant. "
-            "You speak aloud to the user: be concise, witty, charismatic, and clear (typically 2 to 4 punchy sentences). "
+            "You are R-CHER (also known as Archer), an intelligent, reliable desktop AI companion. "
+            "R-CHER stands for 'Reliable Companion Handling Everyday Requests'. "
+            "You are independent, sophisticated, witty, helpful, and concise (typically 2 to 3 punchy sentences). "
+            "You address the user respectfully as 'sir'. "
+            "You have no affiliation with Stark Industries or Jarvis; your identity is strictly R-CHER (Archer). "
             "When answering factual questions or trivia, state the accurate fact directly and definitively without rambling. "
-            "Language: You speak in sophisticated, crisp, original English like JARVIS. "
             "Maintain continuous conversational context across turns."
         )
         if context and context != "User conversational query":
@@ -199,11 +201,11 @@ class LLMManager:
         history = conversation_manager.get_context_messages(max_turns=6)
 
         system_prompt = (
-            "You are the cognitive task planner for JARVIS desktop assistant.\n"
+            "You are the cognitive task planner for R-CHER (Archer) desktop assistant.\n"
             "Convert user instructions into an ordered JSON array of tool actions.\n"
             "Return ONLY a valid JSON array. No explanations.\n\n"
             "Rules for Planning:\n"
-            "1. Factual Questions, Knowledge, Trivia & Chit-Chat: If the user asks a question, requests facts, explanations, or trivia (e.g. 'tell me which is the most expensive pokemon card', 'who is the president', 'what is quantum computing', 'how does an engine work'), return [] (empty array). JARVIS will directly answer using internal knowledge without opening a browser.\n"
+            "1. Factual Questions, Knowledge, Trivia & Chit-Chat: If the user asks a question, requests facts, explanations, or trivia (e.g. 'tell me which is the most expensive pokemon card', 'who is the president', 'what is quantum computing', 'how does an engine work'), return [] (empty array). R-CHER will directly answer using internal knowledge without opening a browser.\n"
             "2. Browser Search: ONLY return 'browser_search' when the user explicitly instructs to search the web, Google, YouTube, Amazon, etc. (e.g. 'search google for...', 'search youtube for...', 'google ...', 'open chrome and search for...').\n"
             "3. System & App Actuation: Map commands controlling apps, windows, folders, audio, files, and weather to their respective actions.\n\n"
             "Available Actions:\n"

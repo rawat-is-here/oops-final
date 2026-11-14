@@ -140,7 +140,7 @@ class VoiceInput:
 
     def start_wake_word_daemon(self, on_wake_callback):
         """
-        Runs a persistent quiet background daemon listening continuously for the wake word ('Jarvis' or 'Hey Jarvis').
+        Runs a persistent quiet background daemon listening continuously for the wake word ('R-Cher', 'Archer', or 'Hey Archer').
         When detected, calls on_wake_callback(trailing_command: str).
         """
         if getattr(self, "_wake_word_running", False):
@@ -149,7 +149,7 @@ class VoiceInput:
 
         def daemon_loop():
             import re
-            pattern = r'\b(?:hey\s+|hi\s+|ok\s+|okay\s+|नमस्ते\s+|सुनो\s+)?(?:jarvis|jervis|travis|service|chavez|davis|harvest|charles|drivers|जार्विस|जारविस)[\s,:]*(.*)'
+            pattern = r'\b(?:hey\s+|hi\s+|ok\s+|okay\s+)?(?:r-cher|rcher|archer|r\s+cher|artur|artcher|arsh|arch)[\s,:]*(.*)'
             chunk_size = int(AUDIO_SAMPLE_RATE * 0.1)  # 100ms chunks
 
             while self._wake_word_running and not self._stop_event.is_set():

@@ -1,3 +1,5 @@
 @echo off
-cd /d "C:\Users\akash\OneDrive\Desktop\Scratch se"
-start "" "C:\Python314\pythonw.exe" "C:\Users\akash\OneDrive\Desktop\Scratch se\main.py"
+title Launching R-CHER HUD...
+cd /d "%~dp0"
+
+start "" "C:\Python314\pythonw.exe" "%~dp0main.py"

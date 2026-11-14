@@ -1,0 +1,242 @@
+#include "../include/Brain.hpp"
+#include "../include/HttpClient.hpp"
+#include "../include/JarvisCore.hpp"
+#include "../include/AudioEngine.hpp"
+#include "../include/OsEngine.hpp"
+#include "../include/InputEngine.hpp"
+#include "../include/SpeechSynthesizer.hpp"
+#include "../include/BrowserAutomation.hpp"
+#include "../include/MemoryEngine.hpp"
+
+#include <iostream>
+#include <regex>
+#include <algorithm>
+#include <sstream>
+
+namespace RCher {
+
+static std::string toLower(const std::string& str) {
+    std::string s = str;
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
+    return s;
+}
+
+static std::string trim(const std::string& str) {
+    size_t first = str.find_first_not_of(" \t\r\n\"'");
+    if (first == std::string::npos) return "";
+    size_t last = str.find_last_not_of(" \t\r\n\"'");
+    return str.substr(first, (last - first + 1));
+}
+
+Brain::Brain() : groqModel_("llama-3.3-70b-versatile") {
+    // Read GROQ_API_KEY from environment or defaults
+    char* envKey = getenv("GROQ_API_KEY");
+    if (envKey) {
+        groqApiKey_ = envKey;
+    } else {
+        groqApiKey_ = "REMOVED_GROQ_API_KEY";
+    }
+}
+
+Brain::~Brain() {}
+
+Brain& Brain::getInstance() {
+    static Brain instance;
+    return instance;
+}
+
+void Brain::setGroqApiKey(const std::string& key) {
+    groqApiKey_ = key;
+}
+
+std::string Brain::getGroqApiKey() const {
+    return groqApiKey_;
+}
+
+std::vector<PlanStep> Brain::planLocal(const std::string& userInstruction) {
+    std::vector<PlanStep> plan;
+    std::string text = toLower(trim(userInstruction));
+
+    // 1. Audio Control
+    if (text == "mute" || text == "mute volume" || text == "mute sound") {
+        plan.push_back({ "audio_mute", "", "", "", "", "", "", 0, false, "Mute master volume" });
+        return plan;
+    }
+    if (text == "unmute" || text == "unmute volume" || text == "unmute sound") {
+        plan.push_back({ "audio_unmute", "", "", "", "", "", "", 0, false, "Unmute master volume" });
+        return plan;
+    }
+    std::smatch m;
+    if (std::regex_search(text, m, std::regex(R"((?:set|change)\s+(?:the\s+)?volume\s+(?:to\s+)?(\d+))"))) {
+        int level = std::stoi(m[1].str());
+        plan.push_back({ "audio_set_volume", "", "", "", "", "", "", level, false, "Set volume" });
+        return plan;
+    }
+
+    // 2. Open / Play Specific Files (docx, xlsx, pptx, wav, mp4, etc.)
+    if (std::regex_search(text, m, std::regex(R"((?:open|launch|run|play)\s+(?:a\s+)?(?:file|doc|document|song|video|audio)?(?:\s+named|\s+called|\s+name)?\s*["']?([^"']+\.(?:docx?|xlsx?|pptx?|pdf|txt|csv|mp4|mkv|avi|mov|mp3|wav|flac|py|json|png|jpg))["']?)"))) {
+        std::string fname = trim(m[1].str());
+        plan.push_back({ "open_file", fname, "", "", "", "", "", 0, false, "Open file " + fname });
+        return plan;
+    }
+
+    // Explicit "open file X"
+    if (std::regex_search(text, m, std::regex(R"((?:open|launch)\s+(?:the\s+|a\s+)?(?:file|document)(?:\s+named|\s+called|\s+name)?\s+["']?([^"']+)["']?)"))) {
+        if (text.find("folder") == std::string::npos && text.find("directory") == std::string::npos) {
+            std::string fname = trim(m[1].str());
+            plan.push_back({ "open_file", fname, "", "", "", "", "", 0, false, "Open file " + fname });
+            return plan;
+        }
+    }
+
+    // 3. Open Folder: "open folder demo days", "open directory X"
+    if (std::regex_search(text, m, std::regex(R"((?:open|launch)\s+(?:a\s+)?(?:folder|directory)(?:\s+named|\s+called|\s+name)?\s+["']?([^"']+)["']?)"))) {
+        if (text.find("file") == std::string::npos) {
+            std::string folderName = trim(m[1].str());
+            plan.push_back({ "open_folder", folderName, "", "", "", "", "", 0, false, "Open folder " + folderName });
+            return plan;
+        }
+    }
+
+    // 4. Media Playback (Spotify / YouTube)
+    if (std::regex_search(text, m, std::regex(R"((?:play|listen\s+to)\s+(?:song\s+|music\s+|track\s+)?["']?([^"']+)["']?)"))) {
+        std::string target = trim(m[1].str());
+        if (target.find("spotify") != std::string::npos) {
+            target = std::regex_replace(target, std::regex(R"(\bspotify\b)"), "");
+            target = trim(target);
+            plan.push_back({ "play_media", target, "spotify", "", "", "", "", 0, false, "Play " + target + " on Spotify" });
+            return plan;
+        }
+        if (target.find("youtube") != std::string::npos) {
+            target = std::regex_replace(target, std::regex(R"(\byoutube\b)"), "");
+            target = trim(target);
+            plan.push_back({ "play_media", target, "youtube", "", "", "", "", 0, false, "Play " + target + " on YouTube" });
+            return plan;
+        }
+        plan.push_back({ "play_media", target, "auto", "", "", "", "", 0, false, "Play " + target });
+        return plan;
+    }
+
+    // 5. Browser Web Search
+    if (std::regex_search(text, m, std::regex(R"((?:search|google|look\s+up)\s+(?:for\s+)?["']?([^"']+)["']?)"))) {
+        std::string query = trim(m[1].str());
+        plan.push_back({ "browser_search", query, "", "", "", "", "", 0, true, "Search Google for " + query });
+        return plan;
+    }
+
+    // 6. Generic App Launcher
+    if (std::regex_search(text, m, std::regex(R"((?:open|launch|start)\s+([a-zA-Z0-9_\-\s]+))"))) {
+        std::string app = trim(m[1].str());
+        plan.push_back({ "open_app", app, "", "", "", "", "", 0, false, "Launch " + app });
+        return plan;
+    }
+
+    return plan;
+}
+
+std::string Brain::queryLlm(const std::string& prompt, const std::string& systemPrompt) {
+    if (groqApiKey_.empty()) {
+        return "I am operating in offline local mode, sir.";
+    }
+
+    nlohmann::json payload;
+    payload["model"] = groqModel_;
+    payload["temperature"] = 0.2;
+    payload["max_tokens"] = 300;
+
+    std::string sys = systemPrompt.empty() ?
+        "You are R-CHER (Reliable Companion Handling Everyday Requests). Witty, sophisticated, warm, helpful, and concise. Respond in 1-2 sharp sentences." :
+        systemPrompt;
+
+    payload["messages"] = nlohmann::json::array({
+        { {"role", "system"}, {"content", sys} },
+        { {"role", "user"}, {"content", prompt} }
+    });
+
+    std::vector<std::wstring> headers = {
+        L"Authorization: Bearer " + std::wstring(groqApiKey_.begin(), groqApiKey_.end())
+    };
+
+    HttpResponse resp = HttpClient::postHttpsJson(
+        L"api.groq.com",
+        L"/openai/v1/chat/completions",
+        payload.dump(),
+        headers
+    );
+
+    if (resp.statusCode == 200 && !resp.body.empty()) {
+        try {
+            auto j = nlohmann::json::parse(resp.body);
+            if (j.contains("choices") && !j["choices"].empty()) {
+                return j["choices"][0]["message"]["content"];
+            }
+        } catch (...) {
+            return "Execution complete, sir.";
+        }
+    }
+
+    return "Instruction processed, sir.";
+}
+
+std::string Brain::executePlan(const std::vector<PlanStep>& plan) {
+    if (plan.empty()) return "No action required, sir.";
+
+    std::string lastReply;
+    for (const auto& step : plan) {
+        if (step.action == "audio_mute") {
+            Jarvis::AudioEngine::getInstance().mute();
+            lastReply = "Audio muted, sir.";
+        } else if (step.action == "audio_unmute") {
+            Jarvis::AudioEngine::getInstance().unmute();
+            lastReply = "Audio unmuted, sir.";
+        } else if (step.action == "audio_set_volume") {
+            Jarvis::AudioEngine::getInstance().setMasterVolume(step.volume);
+            lastReply = "Volume adjusted to " + std::to_string(step.volume) + " percent, sir.";
+        } else if (step.action == "open_file") {
+            std::wstring wtarget(step.target.begin(), step.target.end());
+            HINSTANCE h = ShellExecuteW(NULL, L"open", wtarget.c_str(), NULL, NULL, SW_SHOWNORMAL);
+            if (reinterpret_cast<intptr_t>(h) > 32) {
+                lastReply = "Opened file '" + step.target + "', sir.";
+            } else {
+                lastReply = "I could not find or launch '" + step.target + "' on your laptop, sir.";
+            }
+        } else if (step.action == "open_folder") {
+            std::wstring wtarget(step.target.begin(), step.target.end());
+            HINSTANCE h = ShellExecuteW(NULL, L"explore", wtarget.c_str(), NULL, NULL, SW_SHOWNORMAL);
+            if (reinterpret_cast<intptr_t>(h) <= 32) {
+                h = ShellExecuteW(NULL, L"open", wtarget.c_str(), NULL, NULL, SW_SHOWNORMAL);
+            }
+            lastReply = "Opened folder '" + step.target + "', sir.";
+        } else if (step.action == "browser_search") {
+            Jarvis::BrowserAutomation::getInstance().searchGoogle(step.target);
+            lastReply = "Searching Google for " + step.target + ", sir.";
+        } else if (step.action == "play_media") {
+            if (step.platform == "spotify") {
+                Jarvis::BrowserAutomation::getInstance().openSpotifyWeb(step.target);
+                lastReply = "Playing " + step.target + " on Spotify, sir.";
+            } else {
+                Jarvis::BrowserAutomation::getInstance().openYouTube(step.target);
+                lastReply = "Playing " + step.target + " on YouTube, sir.";
+            }
+        } else if (step.action == "open_app") {
+            std::wstring wtarget(step.target.begin(), step.target.end());
+            Jarvis::OsEngine::getInstance().launchApp(wtarget.c_str());
+            lastReply = "Launching " + step.target + ", sir.";
+        }
+    }
+
+    return lastReply.empty() ? "Task executed successfully, sir." : lastReply;
+}
+
+std::string Brain::processInstruction(const std::string& userInstruction) {
+    // 1. Try local sub-millisecond intent planner
+    auto plan = planLocal(userInstruction);
+    if (!plan.empty()) {
+        return executePlan(plan);
+    }
+
+    // 2. Query Native HTTPS LLM (Groq / Gemini)
+    return queryLlm(userInstruction);
+}
+
+} // namespace RCher

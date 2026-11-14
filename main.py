@@ -1,5 +1,5 @@
 """
-JARVIS: Autonomous Voice-Controlled Desktop AI Agent
+R-CHER (Archer): Reliable Companion Handling Everyday Requests
 Main Entrypoint
 """
 import sys
@@ -9,7 +9,7 @@ from jarvis.config.security_policy import PermissionLevel
 
 def main():
     print("=" * 60)
-    print("  J.A.R.V.I.S. — Intelligent Desktop AI Agent (Phase 1)")
+    print("  R-CHER (Archer) — Reliable Companion Handling Everyday Requests")
     print("=" * 60)
     print("[1/3] Initializing SQLite Memory & Audit Stores...")
     init_db()
@@ -17,7 +17,7 @@ def main():
     print("[2/3] Registering System Telemetry & Actuator Engines...")
     audit_logger.log("system_init", PermissionLevel.READ, "SUCCESS", details="Phase 1 subsystems initialized")
 
-    print("[3/3] Launching JARVIS Desktop Interface HUD...")
+    print("[3/3] Launching R-CHER Desktop Interface HUD...")
     from jarvis.ui.app import run_app
     run_app()
 
