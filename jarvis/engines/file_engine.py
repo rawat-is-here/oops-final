@@ -136,14 +136,15 @@ class FileNavigator(FileEngineBase):
                     "mtime_formatted": "N/A", "ctime_formatted": "N/A"}
 
     def resolve_folder_path(self, folder_name: str) -> str:
-        """
-        Intelligently resolves common folder alias, composite queries, or paths to absolute filesystem path.
-        Priority:
-        1. Valid absolute directory path
-        2. Direct child of Desktop, Documents, Downloads, or Workspace
-        3. Standard system folder aliases (desktop, documents, downloads, etc.)
-        4. Subfolder queries (e.g. 'movies on desktop', 'movies folder', 'on one drive desktop there is a movies folder')
-        5. Fuzzy match across authorized directories via search_folders
+        r"""
+        Cognitive C++ OOP folder resolution adhering to user hierarchy:
+        1. Exact absolute path check
+        2. Exact standard container aliases (when query is solely about the container)
+        3. Prepositional Parent-Child decomposition (e.g. "scratch folder on desktop", "demo days on desktop")
+        4. Drive roots and drive subfolders (D:\Virtual Machines, E:\College Life)
+        5. Direct child scanning across Desktop, Documents, Downloads, and Workspace
+        6. Substring / Token match against all known child folders
+        7. Fallback to container root only when no child name is present
         """
         if not folder_name:
             return str(self.get_desktop_dir())
@@ -161,24 +162,71 @@ class FileNavigator(FileEngineBase):
 
         f_low = raw.lower().replace("\\", "/").strip()
 
-        # 2. Exact standard alias matches (Desktop ALWAYS resolves to OneDrive\Desktop if available)
-        if f_low in ("desktop", "the desktop", "my desktop", "onedrive desktop", "one drive desktop", "onedrive/desktop"):
-            return str(desktop)
-        if f_low in ("document", "documents", "my documents", "onedrive documents", "one drive documents"):
-            return str(documents)
-        if f_low in ("download", "downloads", "my downloads"):
-            return str(downloads)
-        if f_low in ("project", "workspace", "scratch se"):
-            return str(WORKSPACE_DIR)
-        if f_low in ("picture", "pictures", "photos", "my pictures"):
-            p_od = Path.home() / "OneDrive" / "Pictures"
-            return str(p_od if p_od.exists() else Path.home() / "Pictures")
-        if f_low in ("music", "my music"):
-            return str(Path.home() / "Music")
-        if f_low in ("temp", "tmp"):
-            return str(Path(os.environ.get("TEMP", "C:\\Temp")))
+        # 2. Exact standard container aliases (when query is solely about the container)
+        CONTAINER_ALIASES = {
+            "desktop": str(desktop), "the desktop": str(desktop), "my desktop": str(desktop),
+            "onedrive desktop": str(desktop), "one drive desktop": str(desktop), "onedrive/desktop": str(desktop),
+            "document": str(documents), "documents": str(documents), "my documents": str(documents),
+            "onedrive documents": str(documents), "one drive documents": str(documents),
+            "download": str(downloads), "downloads": str(downloads), "my downloads": str(downloads),
+            "workspace": str(WORKSPACE_DIR), "project": str(WORKSPACE_DIR), "scratch se": str(WORKSPACE_DIR),
+            "d drive": "D:\\", "drive d": "D:\\", "d:": "D:\\", "d:\\": "D:\\",
+            "e drive": "E:\\", "drive e": "E:\\", "e:": "E:\\", "e:\\": "E:\\",
+            "c drive": "C:\\", "drive c": "C:\\", "c:": "C:\\", "c:\\": "C:\\"
+        }
+        if f_low in CONTAINER_ALIASES:
+            return CONTAINER_ALIASES[f_low]
 
-        # 3. Drive root and drive subfolder handling (e.g. "D:", "D:\", "D drive", "drive D", "E drive", "E:\College Life")
+        # 3. Prepositional Parent-Child decomposition (e.g. "scratch folder on desktop", "demo days on desktop")
+        prep_match = re.search(r'^(.*?)\s+\b(on|in|inside|under|at|from)\s+(.+)$', f_low)
+        prep_match_inv = re.search(r'^\b(on|in|inside|under|at|from)\s+([a-z0-9_\s:]+?)\s+(?:open\s+)?(folder\s+)?(.+)$', f_low)
+
+        child_raw, parent_raw = None, None
+        if prep_match:
+            child_raw = prep_match.group(1).strip()
+            parent_raw = prep_match.group(3).strip()
+        elif prep_match_inv:
+            parent_raw = prep_match_inv.group(2).strip()
+            child_raw = prep_match_inv.group(4).strip()
+
+        if child_raw and parent_raw:
+            clean_child = re.sub(r'\b(open|launch|folder|directory|the|a|an|my)\b', '', child_raw).strip()
+            parent_dir = None
+            if any(w in parent_raw for w in ('desktop', 'one drive desktop', 'onedrive desktop')):
+                parent_dir = desktop
+            elif any(w in parent_raw for w in ('document', 'documents')):
+                parent_dir = documents
+            elif any(w in parent_raw for w in ('download', 'downloads')):
+                parent_dir = downloads
+            elif any(w in parent_raw for w in ('d drive', 'drive d', 'd:')):
+                parent_dir = Path('D:\\')
+            elif any(w in parent_raw for w in ('e drive', 'drive e', 'e:')):
+                parent_dir = Path('E:\\')
+            elif any(w in parent_raw for w in ('c drive', 'drive c', 'c:')):
+                parent_dir = Path('C:\\')
+
+            if parent_dir and parent_dir.exists():
+                if clean_child:
+                    # Exact match
+                    for entry in os.scandir(parent_dir):
+                        if entry.is_dir() and entry.name.lower() == clean_child:
+                            return entry.path
+                    # Containment match (e.g. 'scratch' in 'scratch se')
+                    for entry in os.scandir(parent_dir):
+                        if entry.is_dir() and not self._is_hidden(entry.name):
+                            e_low = entry.name.lower()
+                            if clean_child in e_low or e_low in clean_child:
+                                return entry.path
+                    # Token set overlap
+                    c_set = set(clean_child.split())
+                    for entry in os.scandir(parent_dir):
+                        if entry.is_dir() and not self._is_hidden(entry.name):
+                            e_set = set(entry.name.lower().replace('-', ' ').replace('_', ' ').split())
+                            if c_set.issubset(e_set) or e_set.issubset(c_set):
+                                return entry.path
+                return str(parent_dir)
+
+        # 4. Drive root and drive subfolder handling (e.g. "D:", "D drive", "E:\College Life", "virtual machines on d")
         drive_match = re.search(r'\b([a-zA-Z])(?:\:|\s*(?:drive|disk))\b', f_low) or re.search(r'\b(?:drive|disk)\s*([a-zA-Z])\b', f_low)
         if drive_match:
             d_letter = drive_match.group(1).upper()
@@ -202,7 +250,7 @@ class FileNavigator(FileEngineBase):
                         return cand
                 return d_root
 
-        # 4. Check direct relative path or simple child of known roots
+        # 5. Direct relative path or simple child of known roots
         for root in (desktop, documents, downloads, WORKSPACE_DIR):
             try:
                 cand = root / raw
@@ -211,53 +259,24 @@ class FileNavigator(FileEngineBase):
             except Exception:
                 pass
 
-        # 4. Specific known subfolder queries (e.g. "movies", "movies on desktop", "on one drive desktop there is a movies folder")
-        if "movie" in f_low:
-            cand = desktop / "Movies"
-            if cand.exists() and cand.is_dir():
-                return str(cand)
-            cand2 = Path.home() / "Videos"
-            if cand2.exists() and cand2.is_dir():
-                return str(cand2)
+        # 6. Direct child scanning across hubs (Desktop, Documents, Downloads, Workspace)
+        clean_child = re.sub(r'\b(open|launch|folder|directory|the|a|an|my)\b', '', f_low).strip()
+        if clean_child in CONTAINER_ALIASES:
+            return CONTAINER_ALIASES[clean_child]
 
-        # Check all child directories of Desktop for matching folder name
-        try:
-            for entry in os.scandir(desktop):
-                if entry.is_dir() and not self._is_hidden(entry.name):
-                    e_low = entry.name.lower()
-                    if e_low in f_low or f_low in e_low:
-                        return entry.path
-        except Exception:
-            pass
+        if clean_child:
+            for hub in (desktop, documents, downloads, WORKSPACE_DIR):
+                if hub.exists():
+                    try:
+                        for entry in os.scandir(hub):
+                            if entry.is_dir() and not self._is_hidden(entry.name):
+                                e_low = entry.name.lower()
+                                if e_low == clean_child or clean_child in e_low or e_low in clean_child:
+                                    return entry.path
+                    except Exception:
+                        pass
 
-        # Check child directories of Documents
-        try:
-            for entry in os.scandir(documents):
-                if entry.is_dir() and not self._is_hidden(entry.name):
-                    e_low = entry.name.lower()
-                    if e_low in f_low or f_low in e_low:
-                        return entry.path
-        except Exception:
-            pass
-
-        # 5. Fuzzy match via FileSearchEngine if query looks like a folder name
-        filler_words = {
-            "on", "in", "at", "the", "a", "an", "there", "is", "are", "tell", "how", "many",
-            "folder", "directory", "one", "drive", "onedrive", "my", "what", "check", "show",
-            "list", "files", "items", "movies", "videos", "all", "please"
-        }
-        tokens = [w for w in re.split(r"[\s/\\_-]+", f_low) if w and w not in filler_words]
-        search_query = " ".join(tokens) if tokens else raw
-        if search_query:
-            try:
-                from jarvis.engines.file_engine import _searcher
-                results = _searcher.search_folders(search_query, limit=1, min_confidence=0.45)
-                if results:
-                    return results[0]["path"]
-            except Exception:
-                pass
-
-        # 6. Fallback based on broader keywords
+        # 7. Fallback based on broader keywords only if no specific child folder was matched
         if "desktop" in f_low:
             return str(desktop)
         if "document" in f_low:
@@ -265,7 +284,7 @@ class FileNavigator(FileEngineBase):
         if "download" in f_low:
             return str(downloads)
 
-        return str(desktop)  # Default fallback is always the user's primary Desktop!
+        return str(desktop)
 
     def list_directory(self, path: str, show_hidden: bool = False, limit: int = 50) -> dict:
         """List all files and sub-folders at path with metadata."""
@@ -420,7 +439,16 @@ class FileSearchEngine(FileEngineBase):
                      limit: int = 30, min_confidence: float = 0.40) -> list[dict]:
         """Fast disk search within authorized dirs by filename, query, or extension."""
         security_manager.check_permission("search_files", PermissionLevel.READ)
-        target_dirs = base_dirs or self._authorized_dirs
+        if base_dirs:
+            target_dirs = base_dirs
+        else:
+            # Safe default search roots (user folders + non-C drives) - avoids walking entire C:\ drive
+            from jarvis.config.settings import DESKTOP_DIR, DOCUMENTS_DIR, DOWNLOADS_DIR, WORKSPACE_DIR
+            target_dirs = [
+                str(DESKTOP_DIR), str(DOCUMENTS_DIR), str(DOWNLOADS_DIR), str(WORKSPACE_DIR),
+                "D:\\", "E:\\"
+            ]
+            target_dirs = [d for d in target_dirs if os.path.exists(d)]
         types_lower = ([t.lower() if t.startswith(".") else f".{t.lower()}" for t in file_types]
                        if file_types else [])
         query_strip = query.strip()
@@ -946,13 +974,205 @@ class FileOperationsEngine(FileEngineBase):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# 7. FileContextTracker  —  Context & State Management (OOP C++ Design)
+# ─────────────────────────────────────────────────────────────────────────────
+class FileContextTracker(FileEngineBase):
+    """
+    Context & State Management for File Intelligence.
+    Maintains an active conversation context stack of referenced, listed, and accessed files.
+    Follows OOP C++ encapsulation principles with protected state and strong typing.
+    """
+    def __init__(self):
+        self._last_referenced_file: Optional[dict] = None
+        self._last_focused_folder: Optional[str] = None
+        self._recent_files_by_ext: dict[str, list[dict]] = {}
+        self._recent_history: list[dict] = []
+
+    def get_subsystem_name(self) -> str:
+        return "FileContextTracker"
+
+    def record_files_found(self, files: list[dict], folder: str = "", query: str = "") -> None:
+        """Record files returned by search or directory listing into active context."""
+        import time
+        if folder:
+            self._last_focused_folder = folder
+        if not files:
+            return
+        for f in files:
+            ext = f.get("ext", "").lower()
+            fname = f.get("filename") or f.get("name")
+            if not ext and fname:
+                ext = os.path.splitext(fname)[1].lower()
+            rec = {
+                "name": fname,
+                "path": f.get("path"),
+                "ext": ext,
+                "folder": folder or os.path.dirname(f.get("path", "")),
+                "timestamp": time.time()
+            }
+            if ext:
+                if ext not in self._recent_files_by_ext:
+                    self._recent_files_by_ext[ext] = []
+                self._recent_files_by_ext[ext] = [r for r in self._recent_files_by_ext[ext] if r["path"] != rec["path"]]
+                self._recent_files_by_ext[ext].insert(0, rec)
+                self._recent_files_by_ext[ext] = self._recent_files_by_ext[ext][:10]
+
+            self._recent_history = [r for r in self._recent_history if r["path"] != rec["path"]]
+            self._recent_history.insert(0, rec)
+            self._recent_history = self._recent_history[:25]
+
+        # First found item becomes the most salient active file reference
+        if self._recent_history:
+            self._last_referenced_file = self._recent_history[0]
+
+    def record_file_access(self, file_path: str, action: str = "open") -> None:
+        """Record explicit file interaction (open, read, edit)."""
+        import time
+        if not file_path or not os.path.exists(file_path):
+            return
+        fname = os.path.basename(file_path)
+        ext = os.path.splitext(fname)[1].lower()
+        folder = os.path.dirname(file_path)
+        rec = {
+            "name": fname,
+            "path": file_path,
+            "ext": ext,
+            "folder": folder,
+            "timestamp": time.time(),
+            "action": action
+        }
+        self._last_referenced_file = rec
+        self._last_focused_folder = folder
+        if ext:
+            if ext not in self._recent_files_by_ext:
+                self._recent_files_by_ext[ext] = []
+            self._recent_files_by_ext[ext] = [r for r in self._recent_files_by_ext[ext] if r["path"] != rec["path"]]
+            self._recent_files_by_ext[ext].insert(0, rec)
+        self._recent_history = [r for r in self._recent_history if r["path"] != rec["path"]]
+        self._recent_history.insert(0, rec)
+        self._recent_history = self._recent_history[:25]
+
+    def get_last_file(self, extension: Optional[str] = None) -> Optional[dict]:
+        """Retrieve most relevant recent file, optionally filtered by extension."""
+        if extension:
+            ext = extension.lower() if extension.startswith(".") else f".{extension.lower()}"
+            if ext in self._recent_files_by_ext and self._recent_files_by_ext[ext]:
+                return self._recent_files_by_ext[ext][0]
+            for r in self._recent_history:
+                if r.get("ext", "").lower() == ext:
+                    return r
+        return self._last_referenced_file
+
+    def get_active_folder(self) -> Optional[str]:
+        return self._last_focused_folder
+
+    def get_context_summary(self) -> str:
+        """Generates concise context grounding string for LLM planning."""
+        parts = []
+        if self._last_referenced_file:
+            rf = self._last_referenced_file
+            parts.append(f"Active Referenced File: \"{rf['name']}\" at \"{rf['path']}\" (type: {rf.get('ext')})")
+        if self._last_focused_folder:
+            parts.append(f"Active Focused Folder: \"{self._last_focused_folder}\"")
+        return "\n".join(parts)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 8. FileAnaphoraResolver  —  Anaphoric Reference Resolution Engine
+# ─────────────────────────────────────────────────────────────────────────────
+class FileAnaphoraResolver(FileEngineBase):
+    """
+    Anaphoric Reference Resolution Engine.
+    Resolves conversational pronouns ("that file", "that pdf file", "open it", "the file", "that document")
+    to concrete filesystem paths by interrogating FileContextTracker and active folder contents.
+    """
+    _ANAPHORA_PATTERNS = frozenset({
+        "that file", "that pdf", "that pdf file", "that document", "that image",
+        "that photo", "that picture", "that video", "that movie", "that song", "that track",
+        "the file", "the pdf", "the pdf file", "the document", "the video", "the movie",
+        "open it", "open that", "open that file", "open that pdf", "open that pdf file then",
+        "open that document", "open the file", "open the pdf", "open that one",
+        "read it", "read that", "read that file", "read that pdf", "read that document",
+        "that one", "it", "pdf file", "the pdf file then", "that pdf file then"
+    })
+
+    def get_subsystem_name(self) -> str:
+        return "FileAnaphoraResolver"
+
+    def is_anaphoric_reference(self, text: str) -> bool:
+        """Check if query is a contextual reference rather than an explicit filename."""
+        t_low = text.lower().strip().strip("'\"")
+        if t_low in self._ANAPHORA_PATTERNS:
+            return True
+        for p in self._ANAPHORA_PATTERNS:
+            if p in t_low and len(t_low.split()) <= 6:
+                return True
+        return False
+
+    def extract_extension_hint(self, text: str) -> Optional[str]:
+        """Extract expected extension from conversational context."""
+        t_low = text.lower()
+        if "pdf" in t_low:
+            return ".pdf"
+        if any(w in t_low for w in ("movie", "video", "mp4", "mkv")):
+            return ".mp4"
+        if any(w in t_low for w in ("image", "photo", "picture", "png", "jpg", "jpeg")):
+            return ".png"
+        if any(w in t_low for w in ("music", "song", "audio", "track", "mp3")):
+            return ".mp3"
+        if any(w in t_low for w in ("doc", "docx", "word")):
+            return ".docx"
+        if any(w in t_low for w in ("presentation", "ppt", "pptx", "slide")):
+            return ".pptx"
+        if any(w in t_low for w in ("text", "txt")):
+            return ".txt"
+        return None
+
+    def resolve(
+        self,
+        query: str,
+        tracker: FileContextTracker,
+        folder_hint: Optional[str] = None
+    ) -> Optional[str]:
+        """
+        Resolves an anaphoric query to an absolute filepath.
+        1. Checks FileContextTracker with extension hint
+        2. If not found, checks active folder on disk for files matching extension hint
+        3. If only one such file exists in active folder, resolves directly to it
+        """
+        ext_hint = self.extract_extension_hint(query)
+
+        # 1. Check tracker for matching recent file
+        cand = tracker.get_last_file(extension=ext_hint)
+        if cand and cand.get("path") and os.path.exists(cand["path"]):
+            return cand["path"]
+
+        # 2. Check active folder or folder hint on disk
+        target_folder = folder_hint or tracker.get_active_folder()
+        if target_folder and os.path.exists(target_folder) and os.path.isdir(target_folder):
+            try:
+                entries = [
+                    entry.path for entry in os.scandir(target_folder)
+                    if entry.is_file() and (not ext_hint or entry.name.lower().endswith(ext_hint))
+                ]
+                if entries:
+                    entries.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+                    return entries[0]
+            except Exception:
+                pass
+
+        return None
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # MODULE-LEVEL SINGLETONS for internal cross-references between subsystems
-# (must be defined BEFORE FileEngine so DocumentReader/FileOperationsEngine can use them)
 # ─────────────────────────────────────────────────────────────────────────────
 FileEngineBase._init_authorized_dirs()
 _navigator = FileNavigator()
 _searcher = FileSearchEngine()
 _code_handler = CodeFileHandler()
+_context_tracker = FileContextTracker()
+_anaphora_resolver = FileAnaphoraResolver()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -973,6 +1193,26 @@ class FileEngine:
         self._media = MediaFileHandler()
         self._code  = _code_handler
         self._ops   = FileOperationsEngine()
+        self._context = _context_tracker
+        self._context_tracker = _context_tracker
+        self._anaphora = _anaphora_resolver
+        self._anaphora_resolver = _anaphora_resolver
+
+    # ── Context & Anaphora Memory Management ──────────────────────────────────
+    def record_files_found(self, files: list[dict], folder: str = "", query: str = "") -> None:
+        self._context.record_files_found(files, folder=folder, query=query)
+
+    def record_file_access(self, file_path: str, action: str = "open") -> None:
+        self._context.record_file_access(file_path, action=action)
+
+    def get_last_file(self, extension: Optional[str] = None) -> Optional[dict]:
+        return self._context.get_last_file(extension=extension)
+
+    def get_active_folder(self) -> Optional[str]:
+        return self._context.get_active_folder()
+
+    def get_context_summary(self) -> str:
+        return self._context.get_context_summary()
 
     # ── FileNavigator ─────────────────────────────────────────────────────────
     def resolve_folder_path(self, folder_name: str) -> str:
@@ -1053,20 +1293,54 @@ class FileEngine:
         return self._doc.edit_file(filename_or_query, folder_path=folder_path, target_block=target_block,
                                    replacement_block=replacement_block, append_text=append_text, instruction=instruction)
 
-    # ── Smart file open (polymorphic dispatch) ────────────────────────────────
+    # ── Smart file open (polymorphic dispatch with Anaphora Resolution) ──────
     def open_file(self, filename_or_query: str, folder_path=None, force_editor: bool = False,
                   min_confidence: float = 0.40) -> tuple[bool, str]:
         """
-        Route to CodeFileHandler (VS Code) or MediaFileHandler (native app)
-        based on file extension — runtime polymorphic dispatch.
+        Intelligently opens a target file:
+        1. Contextual anaphora resolution ("that file", "that pdf file", "open it", "the file")
+        2. Direct resolution in target folder
+        3. Context tracker fallback
+        4. Safe scoped search (preventing random repo scans)
+        5. Polymorphic launch dispatch (CodeFileHandler vs MediaFileHandler)
         """
-        target_path = self._search.resolve_file_in_folder(filename_or_query, folder_path, min_confidence=min_confidence)
+        raw_query = str(filename_or_query).strip().strip("'\"")
+        target_path = None
+
+        # 1. Anaphoric Resolution ("that file", "that pdf file", "open it", "the file")
+        if self._anaphora.is_anaphoric_reference(raw_query) or raw_query.lower() in ("file", "pdf", "document", "the file", "the pdf"):
+            resolved = self._anaphora.resolve(raw_query, self._context, folder_hint=folder_path)
+            if resolved and os.path.exists(resolved):
+                target_path = resolved
+
+        # 2. Check direct path / file inside target folder
+        if not target_path:
+            target_path = self._search.resolve_file_in_folder(raw_query, folder_path, min_confidence=min_confidence)
+
+        # 3. Context Tracker fallback with extension hint
         if not target_path or not os.path.exists(target_path):
-            matches = self._search.search_files(query=filename_or_query, limit=1, min_confidence=min_confidence)
+            ext_hint = self._anaphora.extract_extension_hint(raw_query)
+            ctx_cand = self._context.get_last_file(extension=ext_hint)
+            if ctx_cand and ctx_cand.get("path") and os.path.exists(ctx_cand["path"]):
+                target_path = ctx_cand["path"]
+
+        # 4. Scoped Search
+        if not target_path or not os.path.exists(target_path):
+            search_roots = [folder_path] if (folder_path and os.path.exists(folder_path)) else None
+            matches = self._search.search_files(query=raw_query, base_dirs=search_roots, limit=1, min_confidence=min_confidence)
             if matches and matches[0]["confidence"] >= min_confidence:
-                target_path = matches[0]["path"]
-            else:
-                return False, f"No matching file found for '{filename_or_query}' (confidence below 40%)."
+                cand_path = matches[0]["path"]
+                # Extension validation guard: if user asked for a pdf, do not accept .env or other types
+                ext_hint = self._anaphora.extract_extension_hint(raw_query)
+                if not ext_hint or cand_path.lower().endswith(ext_hint):
+                    target_path = cand_path
+
+        if not target_path or not os.path.exists(target_path):
+            return False, f"Could not find matching file for '{filename_or_query}', sir."
+
+        # Record access in context tracker
+        self._context.record_file_access(target_path, action="open")
+
         ext = os.path.splitext(target_path)[1].lower()
         if force_editor or self._code.is_code_file(ext):
             return self._code.open_in_editor(target_path)

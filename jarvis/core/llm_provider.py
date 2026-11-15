@@ -94,24 +94,28 @@ class GroqProvider(BaseLLMProvider):
             messages.extend(history[-10:])
         messages.append({"role": "user", "content": prompt})
 
+        models_to_try = [self.model]
+        if "openai/gpt-oss-20b" not in models_to_try:
+            models_to_try.append("openai/gpt-oss-20b")
+
         last_err = None
-        # Try each available key in rotation if one is rate limited or fails
-        for _ in range(len(self.api_keys)):
-            try:
-                resp = self.client.chat.completions.create(
-                    model=self.model,
-                    messages=messages,
-                    temperature=temperature,
-                    max_tokens=max_tokens
-                )
-                return resp.choices[0].message.content.strip()
-            except Exception as e:
-                last_err = e
-                # Rotate to next key automatically
-                if len(self.api_keys) > 1:
-                    self.current_key_idx = (self.current_key_idx + 1) % len(self.api_keys)
-                    self._init_client()
-        raise last_err or RuntimeError("All Groq API keys exhausted.")
+        for m in models_to_try:
+            for _ in range(len(self.api_keys)):
+                try:
+                    resp = self.client.chat.completions.create(
+                        model=m,
+                        messages=messages,
+                        temperature=temperature,
+                        max_tokens=max_tokens
+                    )
+                    return resp.choices[0].message.content.strip()
+                except Exception as e:
+                    last_err = e
+                    # Rotate to next key automatically
+                    if len(self.api_keys) > 1:
+                        self.current_key_idx = (self.current_key_idx + 1) % len(self.api_keys)
+                        self._init_client()
+        raise last_err or RuntimeError("All Groq API keys and models exhausted.")
 
 class GeminiProvider(BaseLLMProvider):
     def __init__(self, api_key: str = None, model: str = "gemini-2.5-flash"):
@@ -280,7 +284,7 @@ class LLMManager:
             "  {\"action\": \"read_and_explain_file\", \"target\": \"<file_or_doc>\"},\n"
             "  {\"action\": \"list_active_windows\"},\n"
             "  {\"action\": \"get_running_tasks\"},\n"
-            "  {\"action\": \"get_system_telemetry\"},\n"
+            "  {\"action\": \"get_system_telemetry\", \"target\": \"<optional_focus_eg_gpu_cpu_ram_disk_overview>\"},\n"
             "  {\"action\": \"get_battery_status\"},\n"
             "  {\"action\": \"get_weather\", \"target\": \"<optional_location>\"},\n"
             "  {\"action\": \"set_alarm\", \"target\": \"<time_string_eg_1:00_PM>\", \"label\": \"<optional_label>\"},\n"
@@ -331,8 +335,20 @@ class LLMManager:
             "Instruction: \"set a timer for 5 minutes\" or \"timer 30 seconds\"\n"
             "[{\"action\": \"set_timer\", \"duration\": \"5 minutes\"}]\n\n"
             "Example 10:\n"
+            "Instruction: \"whats the gpu status\" or \"check graphics card\"\n"
+            "[{\"action\": \"get_system_telemetry\", \"target\": \"gpu\"}]\n\n"
+            "Example 11:\n"
+            "Instruction: \"whats the cpu load\" or \"check cpu status\"\n"
+            "[{\"action\": \"get_system_telemetry\", \"target\": \"cpu\"}]\n\n"
+            "Example 12:\n"
+            "Instruction: \"how much ram is used\" or \"ram status\"\n"
+            "[{\"action\": \"get_system_telemetry\", \"target\": \"ram\"}]\n\n"
+            "Example 13:\n"
             "Instruction: \"tell me my battery percentage\" or \"what is my battery\"\n"
             "[{\"action\": \"get_battery_status\"}]\n\n"
+            "Example 14:\n"
+            "Instruction: \"system telemetry\" or \"how is the system performing\" or \"system status\"\n"
+            "[{\"action\": \"get_system_telemetry\", \"target\": \"overview\"}]\n\n"
             "Example 11:\n"
             "Instruction: \"hows the weather today\"\n"
             "[{\"action\": \"get_weather\", \"target\": \"\"}]\n\n"
@@ -366,12 +382,19 @@ class LLMManager:
             "Example 18:\n"
             "Instruction: \"Hello jarvis who made you?\"\n"
             "[]\n\n"
+            "Example 19:\n"
+            "Instruction: \"open that file\" or \"open that pdf file then\" or \"open it\"\n"
+            "[{\"action\": \"open_file\", \"target\": \"that file\"}]\n\n"
             "CRITICAL: Always output a valid JSON array for the current instruction, even when prior conversation turns are shown for context. Do NOT generate conversational sentences.\n"
         )
 
         try:
             from jarvis.memory.memory_manager import memory_manager
+            from jarvis.engines.file_engine import file_engine
             context_str = ""
+            file_ctx = file_engine.get_context_summary()
+            if file_ctx:
+                context_str += f"{file_ctx}\n"
             last_fld = memory_manager.get_last_opened_folder()
             if last_fld:
                 context_str += f"Active Referenced Folder in Context: \"{last_fld['entity_path']}\" (named '{last_fld['entity_name']}')\n"
@@ -407,7 +430,7 @@ class LLMManager:
                 "copy_file", "move_file", "rename_file", "delete_file",
                 "find_and_summarize_latest", "open_project_in_vscode",
                 "find_project_files", "read_and_explain_file",
-                "list_active_windows", "get_running_tasks", "get_system_telemetry",
+                "list_active_windows", "get_running_tasks", "get_system_telemetry", "get_battery_status",
                 "get_weather", "list_files_in_folder",
                 "save_preference", "list_preferences",
                 "self_write_code", "self_edit_code", "self_run_script", "self_solve_task"

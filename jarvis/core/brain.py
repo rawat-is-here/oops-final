@@ -307,30 +307,15 @@ class Brain:
             return True, f"there are currently {count} processes running ({len(unique_tasks)} unique tasks)"
 
         elif action == "get_system_telemetry":
-            import psutil
-            cpu = psutil.cpu_percent(interval=0.1)
-            ram = psutil.virtual_memory().percent
-            wins = len(os_engine.list_windows())
-            vol = audio_engine.get_master_volume()
-            muted = audio_engine.is_muted()
-            batt = psutil.sensors_battery()
-            batt_str = f", battery at {int(batt.percent)}%" if batt else ""
-            return True, f"CPU usage is at {cpu}%, RAM at {ram}%{batt_str}, with {wins} windows open and volume at {vol}% ({'muted' if muted else 'unmuted'})"
+            from jarvis.engines.telemetry_engine import telemetry_engine
+            query_ctx = step.get("target") or step.get("focus") or step.get("label") or ""
+            res = telemetry_engine.get_telemetry(query=str(query_ctx))
+            return res["success"], res["summary"]
 
         elif action == "get_battery_status":
-            import psutil
-            batt = psutil.sensors_battery()
-            if batt is None:
-                return True, "your system is running on direct AC power with no battery detected"
-            pct = int(batt.percent)
-            plugged = batt.power_plugged
-            status = "charging" if plugged else "discharging"
-            if not plugged and batt.secsleft > 0 and batt.secsleft != psutil.POWER_TIME_UNLIMITED:
-                mins = int(batt.secsleft // 60)
-                return True, f"your battery is at {pct}% and {status}, with approximately {mins} minutes remaining"
-            elif plugged and pct >= 100:
-                return True, f"your battery is fully charged at {pct}%"
-            return True, f"your battery is at {pct}% and {status}"
+            from jarvis.engines.telemetry_engine import telemetry_engine
+            res = telemetry_engine.get_telemetry(query="battery")
+            return res["success"], res["summary"]
 
         elif action == "get_weather":
             from jarvis.engines.weather_engine import weather_engine
@@ -345,6 +330,10 @@ class Brain:
             matches = file_engine.list_folder_files(folder=resolved_path, extension=ext)
             folder_title = os.path.basename(resolved_path) or str(fld)
             if matches:
+                # Update file context tracker & memory manager for anaphoric continuity
+                file_engine.record_files_found(matches, folder=resolved_path, query=f"{fld} {ext}")
+                for m in matches:
+                    memory_manager.record_activity("file_found", m["filename"], m["path"])
                 names = [m["filename"] for m in matches]
                 item_label = "movie(s)" if "movie" in folder_title.lower() else f"{ext or ''} file(s)"
                 fnames_str = ", ".join(names[:8])
@@ -635,13 +624,17 @@ class Brain:
             filename = step.get("filename") or step.get("target") or ""
             folder_path = step.get("folder")
             if not folder_path or "<" in str(folder_path):
-                last_fld = memory_manager.get_last_opened_folder()
-                if last_fld:
-                    folder_path = last_fld["entity_path"]
-                else:
-                    from jarvis.config.settings import WORKSPACE_DIR
-                    folder_path = str(WORKSPACE_DIR)
+                folder_path = file_engine.get_active_folder()
+                if not folder_path:
+                    last_fld = memory_manager.get_last_opened_folder()
+                    if last_fld:
+                        folder_path = last_fld["entity_path"]
+                    else:
+                        from jarvis.config.settings import WORKSPACE_DIR
+                        folder_path = str(WORKSPACE_DIR)
             ok, note = file_engine.open_file(filename, folder_path=folder_path)
+            if ok:
+                memory_manager.record_activity("file_open", str(filename), str(folder_path))
             return ok, note
 
         elif action == "open_file_in_editor":
@@ -692,6 +685,10 @@ class Brain:
             total = result.get("total", 0)
             path = result.get("path", folder)
             folder_title = os.path.basename(path) or str(folder)
+            if files:
+                file_engine.record_files_found(files, folder=path, query=str(folder))
+                for f in files:
+                    memory_manager.record_activity("file_found", f.get("name") or f.get("filename", ""), f.get("path", ""))
             if total == 0:
                 return True, f"The folder '{folder_title}' appears to be empty, sir."
             parts = []
@@ -948,7 +945,12 @@ class Brain:
                 return f"{note.capitalize()}, sir."
             if action == "find_project_files" and ok:
                 return f"{note.capitalize()}."
-            if action in ("list_active_windows", "get_running_tasks", "get_system_telemetry", "get_battery_status", "minimize_app", "maximize_app", "switch_app", "scroll_down", "scroll_up", "scroll") and ok:
+            if action in ("get_system_telemetry", "get_battery_status") and ok:
+                clean_n = note.strip()
+                if not any(clean_n.lower().endswith(p) for p in (", sir.", ". sir.", " sir")):
+                    return f"{clean_n}, sir."
+                return clean_n
+            if action in ("list_active_windows", "get_running_tasks", "minimize_app", "maximize_app", "switch_app", "scroll_down", "scroll_up", "scroll") and ok:
                 return f"{note.capitalize()}, sir."
             if action in ("browser_read_page", "browser_follow_link", "browser_get_links", "browser_navigate", "browser_roam", "download_file", "download_page_media", "browser_save_page") and ok:
                 clean_n = note.strip()
@@ -957,10 +959,11 @@ class Brain:
                 return clean_n
             if action == "get_weather" and ok:
                 return f"{note}"
-            if action == "list_files_in_folder" and ok:
-                return f"{note.capitalize()}, sir."
-            if action == "open_folder" and ok:
-                return f"{note.capitalize()}, sir."
+            if action in ("list_files_in_folder", "open_folder") and ok:
+                clean_n = note.strip()
+                if not any(clean_n.lower().endswith(p) for p in (", sir.", ". sir.", " sir")):
+                    return f"{clean_n}, sir."
+                return clean_n
             # ── OOP File Navigation Responses ─────────────────────────────────
             if action == "list_directory" and ok:
                 return note.strip()

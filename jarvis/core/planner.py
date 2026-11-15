@@ -47,6 +47,20 @@ class Planner:
             if sec:
                 return [{"action": "set_timer", "duration": sec, "label": f"Set timer for {sec}s"}]
 
+        # Telemetry & Hardware status fast paths (GPU, CPU, RAM, Storage, Battery, System Telemetry)
+        if any(w in t_low for w in (
+            "gpu", "graphics card", "video controller", "vram", "display adapter",
+            "cpu", "processor", "compute load",
+            "ram", "memory usage", "virtual memory",
+            "disk space", "storage space", "storage status", "free space",
+            "system telemetry", "system status", "telemetry status", "system health", "diagnostics",
+            "overall system", "hardware status"
+        )) and any(w in t_low for w in (
+            "status", "whats", "what is", "how is", "how are", "check", "usage", "load",
+            "telemetry", "health", "doing", "holding", "overloaded", "running", "diagnostic", "diagnostics"
+        )):
+            return [{"action": "get_system_telemetry", "target": t_low, "label": f"Check {t_low}"}]
+
         if "battery" in t_low or "charging" in t_low:
             return [{"action": "get_battery_status", "label": "Check battery percentage"}]
 
@@ -124,6 +138,16 @@ class Planner:
         if t_low in ("reload page", "refresh page", "refresh browser", "reload browser"):
             return [{"action": "browser_navigate", "command": "refresh", "label": "Refresh page"}]
 
+        # Fast path for anaphoric file references ("open that file", "open that pdf file then", "open that pdf", "open it", "open that document")
+        if any(w in t_low for w in (
+            "open that file", "open that pdf", "open that document", "open that image", "open that video",
+            "open that movie", "open that song", "open that one", "open it", "open that",
+            "open the file", "open the pdf", "open the document", "open the movie",
+            "read that file", "read that pdf", "read that document", "read it",
+            "show that file", "show that image", "show that photo"
+        )) or (t_low.startswith("open ") and any(w in t_low for w in ("that", "this", "it")) and not any(w in t_low for w in ("app", "window", "folder", "directory", "browser", "chrome", "edge", "clock"))):
+            return [{"action": "open_file", "target": t_low, "label": "Open referenced file"}]
+
         # Fast path for opening media, images, photos, videos, and documents
         if any(w in t_low for w in ("open file", "open image", "open photo", "open picture", "open music", "open song", "open audio", "open video", "open track", "show image", "show photo", "view image")):
             tgt = t_low
@@ -140,25 +164,50 @@ class Planner:
                         return [{"action": "open_file", "target": clean_w, "label": f"Open {clean_w}"}]
 
         # Fast path for opening folders & drives
-        if any(w in t_low for w in ("open folder", "open directory", "launch folder", "explore folder", "open the folder", "open the directory", "open d drive", "open e drive", "open c drive", "open drive d", "open drive e", "open drive c")) or (
-            t_low.startswith("open ") and any(w in t_low for w in ("desktop", "documents", "downloads", "movies", "workspace", "scratch se", "d drive", "e drive", "c drive", "d:", "e:", "c:")) and not any(w in t_low for w in ("file", "image", "photo", "music", "song", "video", "code", "app", "browser", "chrome", "edge", "clock"))
+        if any(w in t_low for w in (
+            "open folder", "open directory", "launch folder", "explore folder",
+            "open the folder", "open the directory", "open d drive", "open e drive",
+            "open c drive", "open drive d", "open drive e", "open drive c"
+        )) or (
+            t_low.startswith("open ") and any(w in t_low for w in (
+                "desktop", "documents", "downloads", "movies", "workspace", "scratch se", "scratch",
+                "demo days", "study", "d drive", "e drive", "c drive", "d:", "e:", "c:"
+            )) and not any(w in t_low for w in (
+                "file", "image", "photo", "music", "song", "video", "code", "app", "browser", "chrome", "edge", "clock", "pdf", "word", "excel"
+            ))
         ):
             fld = t_low
-            for kw in ("open folder", "open directory", "launch folder", "explore folder", "open the folder", "open the directory", "open", "the", "please", "folder", "directory"):
-                fld = fld.replace(kw, "").strip()
-            if "movie" in t_low:
-                fld = "movies"
-            elif any(w in t_low for w in ("d drive", "drive d", "d:")):
-                fld = "D:\\"
-            elif any(w in t_low for w in ("e drive", "drive e", "e:")):
-                fld = "E:\\"
-            elif any(w in t_low for w in ("c drive", "drive c", "c:")):
-                fld = "C:\\"
-            elif "desktop" in t_low:
-                fld = "desktop"
+            for kw in ("open the folder", "open the directory", "open folder", "open directory", "launch folder", "explore folder", "open the", "open", "the", "please"):
+                if fld.startswith(kw + " "):
+                    fld = fld[len(kw) + 1:].strip()
+                elif fld == kw:
+                    fld = ""
             return [{"action": "open_folder", "target": fld or "desktop", "label": f"Open folder {fld or 'desktop'}"}]
 
         # ── NEW: File Navigation Fast Paths (OOP C++ hierarchy) ──────────────
+        # Check if there are files of specific type in a folder (e.g. "is there any pdf file in downloads folder", "recheck again if there is a pdf file in the download folder")
+        is_file_inquiry = (
+            not any(w in t_low for w in ("how many", "count ", "how many files", "how many items", "how many movies")) and
+            any(w in t_low for w in (
+                "is there", "are there", "do we have", "do i have", "check if", "check whether",
+                "recheck", "any pdf", "any file", "any video", "any document", "any movie",
+                "tell if", "see if", "find any", "look for", "search for"
+            )) and
+            any(ext in t_low for ext in (
+                "pdf", "docx", "word", "excel", "xlsx", "pptx", "video", "movie", "song", "audio",
+                "image", "photo", "document", "file", "files", "txt", "code", ".py"
+            )) and
+            any(loc in t_low for loc in ("download", "desktop", "document", "folder", "directory", "in ", "on "))
+        )
+        if is_file_inquiry:
+            ext = ""
+            for e in (".pdf", ".docx", ".xlsx", ".pptx", ".mp3", ".mp4", ".mkv", ".png", ".jpg", ".txt", ".py"):
+                if e in t_low or e.replace(".", "") in t_low.split():
+                    ext = e
+                    break
+            folder = "downloads" if "download" in t_low else ("desktop" if "desktop" in t_low else ("documents" if "document" in t_low else "desktop"))
+            return [{"action": "list_files_in_folder", "folder": folder, "ext": ext, "label": f"Check {ext or 'files'} in {folder}"}]
+
         # list_directory & folder queries (e.g. "on one drive desktop there is a movies folder tell how many movies are there")
         if any(w in t_low for w in (
             "list files in", "list directory", "show files in", "what files are in",
