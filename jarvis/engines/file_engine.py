@@ -251,6 +251,42 @@ class FileNavigator(FileEngineBase):
                 return d_root
 
         # 5. Direct relative path or simple child of known roots
+        for prefix, hub in [
+            ('desktop/', desktop), ('onedrive desktop/', desktop), ('one drive desktop/', desktop),
+            ('documents/', documents), ('onedrive documents/', documents), ('downloads/', downloads)
+        ]:
+            if f_low.startswith(prefix):
+                sub = raw[len(prefix):].strip('/\\')
+                cand = hub / sub
+                if cand.exists() and cand.is_dir():
+                    return str(cand.resolve())
+                # Case-insensitive path resolution for sub components
+                curr = hub
+                parts = [p for p in re.split(r'[/\\/]+', sub) if p]
+                matched_all = True
+                for part in parts:
+                    p_clean = part.lower().strip()
+                    found = None
+                    try:
+                        for entry in os.scandir(curr):
+                            if entry.is_dir() and entry.name.lower() == p_clean:
+                                found = Path(entry.path)
+                                break
+                        if not found:
+                            for entry in os.scandir(curr):
+                                if entry.is_dir() and (p_clean in entry.name.lower() or entry.name.lower() in p_clean):
+                                    found = Path(entry.path)
+                                    break
+                    except Exception:
+                        pass
+                    if found:
+                        curr = found
+                    else:
+                        matched_all = False
+                        break
+                if matched_all and curr.is_dir():
+                    return str(curr.resolve())
+
         for root in (desktop, documents, downloads, WORKSPACE_DIR):
             try:
                 cand = root / raw
@@ -259,20 +295,26 @@ class FileNavigator(FileEngineBase):
             except Exception:
                 pass
 
-        # 6. Direct child scanning across hubs (Desktop, Documents, Downloads, Workspace)
+        # 6. Deep hierarchical subfolder scanning across hubs (BFS depth 1 to 3)
         clean_child = re.sub(r'\b(open|launch|folder|directory|the|a|an|my)\b', '', f_low).strip()
         if clean_child in CONTAINER_ALIASES:
             return CONTAINER_ALIASES[clean_child]
 
         if clean_child:
             for hub in (desktop, documents, downloads, WORKSPACE_DIR):
-                if hub.exists():
+                if not hub.exists():
+                    continue
+                queue = [(hub, 1)]
+                while queue:
+                    current_dir, depth = queue.pop(0)
                     try:
-                        for entry in os.scandir(hub):
+                        for entry in os.scandir(current_dir):
                             if entry.is_dir() and not self._is_hidden(entry.name):
                                 e_low = entry.name.lower()
                                 if e_low == clean_child or clean_child in e_low or e_low in clean_child:
                                     return entry.path
+                                if depth < 3:
+                                    queue.append((Path(entry.path), depth + 1))
                     except Exception:
                         pass
 
@@ -436,23 +478,53 @@ class FileSearchEngine(FileEngineBase):
         return round(min(1.0, max(0.0, base_score)), 3)
 
     def search_files(self, query: str = "", file_types=None, base_dirs=None,
-                     limit: int = 30, min_confidence: float = 0.40) -> list[dict]:
+                     limit: int = 30, min_confidence: float = 0.40,
+                     folder_hint: Optional[str] = None) -> list[dict]:
         """Fast disk search within authorized dirs by filename, query, or extension."""
         security_manager.check_permission("search_files", PermissionLevel.READ)
-        if base_dirs:
-            target_dirs = base_dirs
-        else:
-            # Safe default search roots (user folders + non-C drives) - avoids walking entire C:\ drive
-            from jarvis.config.settings import DESKTOP_DIR, DOCUMENTS_DIR, DOWNLOADS_DIR, WORKSPACE_DIR
-            target_dirs = [
-                str(DESKTOP_DIR), str(DOCUMENTS_DIR), str(DOWNLOADS_DIR), str(WORKSPACE_DIR),
-                "D:\\", "E:\\"
-            ]
-            target_dirs = [d for d in target_dirs if os.path.exists(d)]
         types_lower = ([t.lower() if t.startswith(".") else f".{t.lower()}" for t in file_types]
                        if file_types else [])
         query_strip = query.strip()
         matches: list[dict] = []
+
+        # 1. Search folder_hint first if provided
+        if folder_hint and os.path.isdir(folder_hint):
+            for root, dirs, files in os.walk(folder_hint):
+                dirs[:] = [d for d in dirs if not self._is_hidden(d)]
+                for fname in files:
+                    if fname.startswith("."):
+                        continue
+                    ext = os.path.splitext(fname)[1].lower()
+                    if types_lower and ext not in types_lower:
+                        continue
+                    conf = self._compute_match_confidence(query_strip, fname) if query_strip else 1.0
+                    if conf < min_confidence:
+                        continue
+                    fpath = os.path.join(root, fname)
+                    try:
+                        stat = os.stat(fpath)
+                        matches.append({
+                            "path": fpath, "filename": fname, "ext": ext,
+                            "confidence": conf, "confidence_percent": round(conf * 100, 1),
+                            "size": stat.st_size, "mtime": stat.st_mtime,
+                            "mtime_formatted": datetime.datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+                        })
+                    except (OSError, PermissionError):
+                        continue
+            if matches and max(m["confidence"] for m in matches) >= 0.75:
+                matches.sort(key=lambda x: (x["confidence"], x["mtime"]), reverse=True)
+                return matches[:limit]
+
+        # 2. Search primary user hubs first (Desktop, Documents, Downloads, Workspace)
+        if base_dirs:
+            target_dirs = base_dirs
+        else:
+            from jarvis.config.settings import DESKTOP_DIR, DOCUMENTS_DIR, DOWNLOADS_DIR, WORKSPACE_DIR
+            target_dirs = [
+                str(DESKTOP_DIR), str(DOWNLOADS_DIR), str(DOCUMENTS_DIR), str(WORKSPACE_DIR),
+                "D:\\", "E:\\"
+            ]
+            target_dirs = [d for d in target_dirs if os.path.exists(d)]
 
         for bdir in target_dirs:
             if not os.path.exists(bdir):
@@ -479,6 +551,9 @@ class FileSearchEngine(FileEngineBase):
                         })
                     except (OSError, PermissionError):
                         continue
+            # Early exit if we found a 100% confidence match in the user hubs
+            if matches and any(m["confidence"] >= 0.95 for m in matches):
+                break
 
         matches.sort(key=lambda x: (x["confidence"], x["mtime"]), reverse=True)
         results = matches[:limit]
@@ -919,8 +994,7 @@ class FileOperationsEngine(FileEngineBase):
             target_path, conf_note = path, ""
         else:
             alias_path = _navigator.resolve_folder_path(path)
-            if os.path.exists(alias_path) and path.lower() in ("desktop", "documents", "downloads",
-                                                                "workspace", "pictures", "music", "videos"):
+            if os.path.isdir(alias_path):
                 target_path, conf_note = alias_path, ""
             else:
                 results = _searcher.search_folders(path, limit=1, min_confidence=min_confidence)
@@ -937,6 +1011,20 @@ class FileOperationsEngine(FileEngineBase):
             except Exception as e2:
                 audit_logger.log("open_folder", PermissionLevel.NORMAL_CONTROL, "FAILED", target_path, str(e2))
                 return False, f"Failed to open folder '{path}': {e2}"
+
+        # Update context tracker with active focused folder and index immediate files
+        try:
+            _context_tracker._last_focused_folder = target_path
+            subfiles = []
+            for entry in os.scandir(target_path):
+                if entry.is_file() and not self._is_hidden(entry.name):
+                    ext = os.path.splitext(entry.name)[1].lower()
+                    subfiles.append({"name": entry.name, "filename": entry.name, "path": entry.path, "ext": ext})
+            if subfiles:
+                _context_tracker.record_files_found(subfiles, folder=target_path, query=path)
+        except Exception:
+            pass
+
         audit_logger.log("open_folder", PermissionLevel.NORMAL_CONTROL, "SUCCESS", target_path, "Opened in Explorer")
         return True, f"Opened folder '{os.path.basename(target_path)}'{conf_note}, sir."
 
@@ -1235,9 +1323,11 @@ class FileEngine:
         return self._search._compute_match_confidence(query, candidate_name)
 
     def search_files(self, query: str = "", file_types=None, base_dirs=None,
-                     limit: int = 30, min_confidence: float = 0.40) -> list[dict]:
+                     limit: int = 30, min_confidence: float = 0.40,
+                     folder_hint: Optional[str] = None) -> list[dict]:
         return self._search.search_files(query, file_types=file_types, base_dirs=base_dirs,
-                                         limit=limit, min_confidence=min_confidence)
+                                         limit=limit, min_confidence=min_confidence,
+                                         folder_hint=folder_hint)
 
     def search_folders(self, query: str = "", base_dirs=None, limit: int = 15,
                        min_confidence: float = 0.40) -> list[dict]:

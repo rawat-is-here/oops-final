@@ -73,6 +73,38 @@ class MediaEngine:
         cleaned_query = self.clean_query(query)
         plat = platform.lower().strip() if platform else "auto"
 
+        # 0. Check for matching local media file (video/movie/audio) first unless platform is explicitly stated in query
+        explicit_online = any(w in query.lower() for w in ("on youtube", "from youtube", "on spotify", "from spotify", "youtube", "spotify", "yt"))
+        if not explicit_online:
+            try:
+                from jarvis.engines.file_engine import file_engine
+                active_folder = file_engine.get_active_folder()
+                
+                # Direct check inside active focused folder
+                if active_folder and os.path.isdir(active_folder):
+                    for entry in os.scandir(active_folder):
+                        if entry.is_file():
+                            ext = os.path.splitext(entry.name)[1].lower()
+                            if ext in (".mp4", ".mkv", ".mp3", ".wav", ".flac", ".avi", ".mov", ".wmv"):
+                                if cleaned_query.lower() in entry.name.lower():
+                                    ok, note = file_engine.open_file(entry.path)
+                                    if ok:
+                                        return True, f"Playing local media '{entry.name}', sir."
+
+                # Broader search across authorized directories
+                matches = file_engine.search_files(cleaned_query, folder_hint=active_folder, limit=3, min_confidence=0.55)
+                media_matches = [m for m in matches if m.get("ext", "").lower() in (
+                    ".mp4", ".mkv", ".mp3", ".wav", ".flac", ".avi", ".mov", ".wmv"
+                )]
+                if media_matches:
+                    top = media_matches[0]
+                    if top.get("confidence", 0) >= 0.65:
+                        ok, note = file_engine.open_file(top["path"])
+                        if ok:
+                            return True, f"Playing local media '{top['filename']}', sir."
+            except Exception:
+                pass
+
         # Resolve auto platform
         if plat == "auto":
             query_lower = query.lower()
