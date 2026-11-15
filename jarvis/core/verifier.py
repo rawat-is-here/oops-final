@@ -23,6 +23,8 @@ class Verifier:
             stems.extend(["whatsapp", "whatsapp.root"])
         if "audacity" in app_lower:
             stems.append("audacity")
+        if "steam" in app_lower:
+            stems.extend(["steam", "steamwebhelper"])
         if any(w in app_lower for w in ("youtube", "gmail", "chatgpt", "reddit", "github", "twitter", "netflix", "http")):
             stems.extend(["chrome", "msedge", "firefox", "brave"])
 

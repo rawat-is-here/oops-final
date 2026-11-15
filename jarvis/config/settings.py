@@ -29,6 +29,9 @@ VOICE_LANGUAGE = "en"
 DEFAULT_SECURITY_LEVEL = 3  # Level 3: Modification (File/Folder creation within authorized paths)
 EMERGENCY_STOP_KEY = "<ctrl>+<alt>+s"
 
+# HUD Auto-Vanish / Inactivity Timeout (Seconds of inactivity before HUD vanishes to background)
+HUD_INACTIVITY_TIMEOUT_SECONDS = 120.0  # 2 minutes
+
 # Authorized Directories Whitelist (Read/Write sandbox boundaries)
 AUTHORIZED_DIRECTORIES = [
     str(Path.home() / "Documents"),

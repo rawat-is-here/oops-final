@@ -64,13 +64,20 @@ class LocalQwenGGUFProvider(BaseLLMProvider):
 
 class GroqProvider(BaseLLMProvider):
     def __init__(self, api_key: str = None, model: str = "qwen/qwen3.8-27b"):
-        self.api_key = (api_key or os.environ.get("GROQ_API_KEY", "")).strip()
+        primary = (api_key or os.environ.get("GROQ_API_KEY", "")).strip()
+        backup1 = os.environ.get("GROQ_API_KEY_BACKUP_1", "").strip()
+        backup2 = os.environ.get("GROQ_API_KEY_BACKUP_2", "").strip()
+        self.api_keys = [k for k in [primary, backup1, backup2] if k]
+        self.current_key_idx = 0
         self.model = model
         self.client = None
-        if self.api_key:
+        self._init_client()
+
+    def _init_client(self):
+        if self.api_keys:
             try:
                 from groq import Groq
-                self.client = Groq(api_key=self.api_key)
+                self.client = Groq(api_key=self.api_keys[self.current_key_idx])
             except Exception as e:
                 print(f"[GroqProvider Error] {e}")
 
@@ -78,7 +85,7 @@ class GroqProvider(BaseLLMProvider):
         return self.client is not None
 
     def generate(self, prompt: str, system_prompt: str = "", max_tokens: int = 512, temperature: float = 0.3, history: list[dict] = None) -> str:
-        if not self.client:
+        if not self.client and not self.api_keys:
             raise RuntimeError("Groq client not configured or API key missing.")
         messages = []
         if system_prompt:
@@ -86,13 +93,25 @@ class GroqProvider(BaseLLMProvider):
         if history:
             messages.extend(history[-10:])
         messages.append({"role": "user", "content": prompt})
-        resp = self.client.chat.completions.create(
-            model=self.model,
-            messages=messages,
-            temperature=temperature,
-            max_tokens=max_tokens
-        )
-        return resp.choices[0].message.content.strip()
+
+        last_err = None
+        # Try each available key in rotation if one is rate limited or fails
+        for _ in range(len(self.api_keys)):
+            try:
+                resp = self.client.chat.completions.create(
+                    model=self.model,
+                    messages=messages,
+                    temperature=temperature,
+                    max_tokens=max_tokens
+                )
+                return resp.choices[0].message.content.strip()
+            except Exception as e:
+                last_err = e
+                # Rotate to next key automatically
+                if len(self.api_keys) > 1:
+                    self.current_key_idx = (self.current_key_idx + 1) % len(self.api_keys)
+                    self._init_client()
+        raise last_err or RuntimeError("All Groq API keys exhausted.")
 
 class GeminiProvider(BaseLLMProvider):
     def __init__(self, api_key: str = None, model: str = "gemini-2.5-flash"):
@@ -220,10 +239,23 @@ class LLMManager:
             "  {\"action\": \"send_telegram\", \"contact\": \"<name>\", \"message\": \"<message_text>\", \"auto_send\": false},\n"
             "  {\"action\": \"open_app\", \"target\": \"<app_name>\"},\n"
             "  {\"action\": \"close_app\", \"target\": \"<app_name>\"},\n"
+            "  {\"action\": \"minimize_app\", \"target\": \"<app_or_window_name>\"},\n"
+            "  {\"action\": \"maximize_app\", \"target\": \"<app_or_window_name>\"},\n"
+            "  {\"action\": \"switch_app\", \"target\": \"<app_or_window_name>\"},\n"
+            "  {\"action\": \"scroll_down\", \"amount\": 5},\n"
+            "  {\"action\": \"scroll_up\", \"amount\": 5},\n"
             "  {\"action\": \"close_all_apps\"},\n"
             "  {\"action\": \"close_unnecessary_apps\", \"keep\": [\"chrome\", \"code\"]},\n"
             "  {\"action\": \"browser_open_url\", \"target\": \"<url>\"},\n"
-            "  {\"action\": \"browser_search\", \"target\": \"<search_query>\", \"engine\": \"google|youtube|amazon|github|wikipedia\"},\n"
+            "  {\"action\": \"browser_search\", \"target\": \"<search_query>\", \"engine\": \"google|duckduckgo|youtube|amazon|github|wikipedia\"},\n"
+            "  {\"action\": \"browser_read_page\", \"max_chars\": 2000},\n"
+            "  {\"action\": \"browser_get_links\", \"filter\": \"<optional_keyword>\"},\n"
+            "  {\"action\": \"browser_follow_link\", \"target\": \"<link_text_or_url>\"},\n"
+            "  {\"action\": \"browser_roam\", \"target\": \"<starting_url_or_topic>\", \"query\": \"<what_to_find>\", \"max_hops\": 3},\n"
+            "  {\"action\": \"download_file\", \"url\": \"<url_to_download>\", \"folder\": \"<optional_folder>\", \"filename\": \"<optional_name>\"},\n"
+            "  {\"action\": \"download_page_media\", \"media_type\": \"images|pdfs|all\", \"limit\": 10},\n"
+            "  {\"action\": \"browser_save_page\", \"filename\": \"<optional_filename>\", \"format\": \"markdown|html\"},\n"
+            "  {\"action\": \"browser_navigate\", \"command\": \"back|forward|refresh\"},\n"
             "  {\"action\": \"browser_switch_tab\", \"target\": <tab_number>},\n"
             "  {\"action\": \"browser_close_tab\", \"target\": <optional_tab_number>},\n"
             "  {\"action\": \"search_folders\", \"target\": \"<folder_name>\"},\n"
@@ -232,7 +264,8 @@ class LLMManager:
             "  {\"action\": \"create_folder\", \"folder_name\": \"<name>\", \"parent\": \"documents\"},\n"
              "  {\"action\": \"create_file\", \"filename\": \"<name.txt>\", \"folder\": \"<optional_folder_path>\", \"content\": \"<text>\"},\n"
             "  {\"action\": \"edit_file\", \"filename\": \"<file_name_or_query>\", \"folder\": \"<optional_folder>\", \"instruction\": \"<what_to_change_or_add>\", \"target_block\": \"<optional_old_text>\", \"replacement_block\": \"<optional_new_text>\"},\n"
-            "  {\"action\": \"open_file_in_editor\", \"target\": \"<file_name_or_query>\", \"folder\": \"<optional_folder>\"},\n"
+            "  {\"action\": \"open_file\", \"target\": \"<file_name_or_query>\", \"folder\": \"<optional_folder>\"},\n"
+            "  {\"action\": \"open_file_in_editor\", \"target\": \"<code_or_text_file>\", \"folder\": \"<optional_folder>\"},\n"
             "  {\"action\": \"find_and_summarize_latest\", \"query\": \"report\", \"ext\": \".pdf\"},\n"
             "  {\"action\": \"open_project_in_vscode\", \"target\": \"<project_name>\"},\n"
             "  {\"action\": \"find_project_files\", \"ext\": \".py\"},\n"
@@ -240,7 +273,13 @@ class LLMManager:
             "  {\"action\": \"list_active_windows\"},\n"
             "  {\"action\": \"get_running_tasks\"},\n"
             "  {\"action\": \"get_system_telemetry\"},\n"
+            "  {\"action\": \"get_battery_status\"},\n"
             "  {\"action\": \"get_weather\", \"target\": \"<optional_location>\"},\n"
+            "  {\"action\": \"set_alarm\", \"target\": \"<time_string_eg_1:00_PM>\", \"label\": \"<optional_label>\"},\n"
+            "  {\"action\": \"set_timer\", \"duration\": \"<duration_string_eg_5_minutes>\", \"label\": \"<optional_label>\"},\n"
+            "  {\"action\": \"cancel_alarm\", \"target\": \"<optional_all_or_id>\"},\n"
+            "  {\"action\": \"list_alarms\"},\n"
+            "  {\"action\": \"open_clock_app\"},\n"
             "  {\"action\": \"list_files_in_folder\", \"folder\": \"desktop\", \"ext\": \".txt\"},\n"
             "  {\"action\": \"self_write_code\", \"path\": \"extensions/<name>.py\", \"code\": \"<python_code>\"},\n"
             "  {\"action\": \"self_edit_code\", \"path\": \"<relative_path>\", \"target_block\": \"<old>\", \"replacement_block\": \"<new>\"},\n"
@@ -275,6 +314,15 @@ class LLMManager:
             "Instruction: \"on the desktop, what are the txt file\"\n"
             "[{\"action\": \"list_files_in_folder\", \"folder\": \"desktop\", \"ext\": \".txt\"}]\n\n"
             "Example 8:\n"
+            "Instruction: \"set an alarm for 1 PM\" or \"set alarm for 1:00 PM\"\n"
+            "[{\"action\": \"set_alarm\", \"target\": \"1:00 PM\"}]\n\n"
+            "Example 9:\n"
+            "Instruction: \"set a timer for 5 minutes\" or \"timer 30 seconds\"\n"
+            "[{\"action\": \"set_timer\", \"duration\": \"5 minutes\"}]\n\n"
+            "Example 10:\n"
+            "Instruction: \"tell me my battery percentage\" or \"what is my battery\"\n"
+            "[{\"action\": \"get_battery_status\"}]\n\n"
+            "Example 11:\n"
             "Instruction: \"hows the weather today\"\n"
             "[{\"action\": \"get_weather\", \"target\": \"\"}]\n\n"
             "Example 9:\n"
@@ -299,6 +347,12 @@ class LLMManager:
             "Instruction: \"in that folder there is an hod html file edit it\" or \"edit the hud file in that folder\"\n"
             "[{\"action\": \"edit_file\", \"filename\": \"hud.html\", \"folder\": \"<referenced_folder_path>\"}]\n\n"
             "Example 16:\n"
+            "Instruction: \"scroll down\" or \"scroll down the page\"\n"
+            "[{\"action\": \"scroll_down\", \"amount\": 5}]\n\n"
+            "Example 17:\n"
+            "Instruction: \"scroll up\" or \"scroll up a bit\"\n"
+            "[{\"action\": \"scroll_up\", \"amount\": 5}]\n\n"
+            "Example 18:\n"
             "Instruction: \"Hello jarvis who made you?\"\n"
             "[]\n\n"
             "CRITICAL: Always output a valid JSON array for the current instruction, even when prior conversation turns are shown for context. Do NOT generate conversational sentences.\n"

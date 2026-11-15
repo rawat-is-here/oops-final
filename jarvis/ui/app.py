@@ -11,6 +11,7 @@ import queue
 import psutil
 import customtkinter as ctk
 import tkinter as tk
+from jarvis.config.settings import HUD_INACTIVITY_TIMEOUT_SECONDS
 from jarvis.config.security_policy import security_manager, PermissionLevel
 from jarvis.memory.audit_logger import audit_logger
 from jarvis.perception.voice_output import voice_output
@@ -66,6 +67,11 @@ class JarvisHUD(ctk.CTk):
         self._drag_start_x = 0
         self._drag_start_y = 0
 
+        # Inactivity & Auto-Vanish Tracking (Vanishes after 2 minutes of idle)
+        self.inactivity_timeout = float(HUD_INACTIVITY_TIMEOUT_SECONDS)  # 120.0 seconds
+        self.last_activity_time = time.time()
+        self.is_vanished = False
+
         self._build_interface()
 
         # Wire System Callbacks
@@ -74,14 +80,18 @@ class JarvisHUD(ctk.CTk):
         brain.add_status_listener(self._on_brain_status)
         audit_logger.add_listener(self._on_audit_log)
 
-        # Start background wake-word listener ("Jarvis" / "Hey Jarvis")
+        # Start background wake-word listener ("Archer" / "Hey Archer" / "R-CHER")
         voice_input.start_wake_word_daemon(self._on_wake_word_detected)
+
+        # Start persistent global keyboard wake listener (pops on typing "archer")
+        self._start_global_wake_listener()
 
         # Periodic Timers
         self.after(40, self._animate_center_hud)
         self.after(100, self._process_ui_queue)
         self.after(1000, self._update_live_clock)
         self.after(2000, self._update_live_telemetry)
+        self.after(1000, self._check_inactivity_loop)
 
     def _build_interface(self):
         """Construct the transparent master stage with central radar canvas & 4 floating glass cards."""
@@ -98,6 +108,8 @@ class JarvisHUD(ctk.CTk):
         # Enable dragging the floating HUD anywhere on screen
         self.canvas.bind("<ButtonPress-1>", self._start_drag)
         self.canvas.bind("<B1-Motion>", self._on_drag)
+        self.canvas.bind("<Motion>", lambda e: self._reset_inactivity_timer())
+        self.bind_all("<Key>", lambda e: self._reset_inactivity_timer())
 
         # Center Coordinates
         self.cx = self.width // 2   # 530
@@ -345,31 +357,126 @@ class JarvisHUD(ctk.CTk):
         self.bind("<Escape>", lambda e: self._close_command_modal())
 
     # -------------------------------------------------------------
-    # Window Dragging Handlers
+    # Window Dragging & Modal Handlers
     # -------------------------------------------------------------
     def _start_drag(self, event):
+        self._reset_inactivity_timer()
         self._drag_start_x = event.x_root - self.winfo_x()
         self._drag_start_y = event.y_root - self.winfo_y()
 
     def _on_drag(self, event):
+        self._reset_inactivity_timer()
         new_x = event.x_root - self._drag_start_x
         new_y = event.y_root - self._drag_start_y
         self.geometry(f"+{new_x}+{new_y}")
 
     def _open_command_modal(self):
+        self._reset_inactivity_timer()
         if not self.cmd_modal_win:
             self.cmd_modal_win = self.canvas.create_window(self.cx, self.cy + 160, window=self.cmd_modal)
             self.cmd_entry.focus_set()
 
     def _close_command_modal(self):
+        self._reset_inactivity_timer()
         if self.cmd_modal_win:
             self.canvas.delete(self.cmd_modal_win)
             self.cmd_modal_win = None
 
     # -------------------------------------------------------------
+    # Inactivity Management & Vanish/Pop Lifecycle
+    # -------------------------------------------------------------
+    def _reset_inactivity_timer(self):
+        """Resets the 2-minute inactivity countdown upon any user interaction or command."""
+        self.last_activity_time = time.time()
+
+    def _check_inactivity_loop(self):
+        """Periodic check: if idle for 120s (2 minutes), vanish window without closing background daemon."""
+        if not self.is_vanished:
+            if self.is_speaking or self.is_listening:
+                self.last_activity_time = time.time()
+            else:
+                idle_sec = time.time() - self.last_activity_time
+                if idle_sec >= self.inactivity_timeout:
+                    self._vanish_hud()
+        self.after(1000, self._check_inactivity_loop)
+
+    def _vanish_hud(self):
+        """Hides the HUD from screen and taskbar while keeping background voice and keyboard listeners active."""
+        if self.is_vanished:
+            return
+        self.is_vanished = True
+        print(f"[R-CHER HUD] Inactive for {int(self.inactivity_timeout)}s (2 minutes). Auto-vanishing into background...")
+        try:
+            self._close_command_modal()
+            self.withdraw()
+            audit_logger.log("hud_lifecycle", PermissionLevel.READ, "VANISHED", details="HUD auto-vanished after 2m inactivity (background services active)")
+        except Exception as e:
+            print(f"[R-CHER HUD] Error vanishing HUD: {e}")
+
+    def _pop_hud(self, trigger_source: str = "Archer"):
+        """Restores HUD instantly to the screen and focuses it when 'Archer' is spoken or typed."""
+        self._reset_inactivity_timer()
+        if self.is_vanished:
+            print(f"[R-CHER HUD] Waking up! Popping HUD back onto screen (Trigger: {trigger_source})...")
+            try:
+                self.deiconify()
+                self.lift()
+                self.attributes("-topmost", True)
+                self.focus_force()
+                self.is_vanished = False
+                audit_logger.log("hud_lifecycle", PermissionLevel.READ, "POPPED", details=f"HUD restored by {trigger_source}")
+            except Exception as e:
+                print(f"[R-CHER HUD] Error popping HUD: {e}")
+        else:
+            self.lift()
+            self.attributes("-topmost", True)
+
+    def _start_global_wake_listener(self):
+        """
+        Runs a persistent daemon listener tracking keyboard input across Windows.
+        If the word 'archer' or 'rcher' is typed anywhere, it notifies the HUD to pop back to view.
+        """
+        try:
+            from pynput import keyboard
+            self._key_buffer = []
+
+            def on_press(key):
+                try:
+                    char = None
+                    if hasattr(key, 'char') and key.char:
+                        char = key.char.lower()
+                    elif key == keyboard.Key.space:
+                        char = " "
+
+                    if char:
+                        self._key_buffer.append(char)
+                        if len(self._key_buffer) > 25:
+                            self._key_buffer.pop(0)
+
+                        buf = "".join(self._key_buffer)
+                        if "archer" in buf or "rcher" in buf:
+                            self._key_buffer.clear()
+                            self.ui_queue.put(("keyboard_wake_trigger", "Archer"))
+                except Exception:
+                    pass
+
+            listener = keyboard.Listener(on_press=on_press)
+            listener.daemon = True
+            listener.start()
+            self._key_listener = listener
+            print("[R-CHER HUD] Global keyboard listener active (watching for 'Archer').")
+        except Exception as e:
+            print(f"[R-CHER HUD] Notice: Global keyboard listener unavailable: {e}")
+
+    # -------------------------------------------------------------
     # Animated Radar Canvas Drawing (Exact Replication of Image)
     # -------------------------------------------------------------
     def _animate_center_hud(self):
+        if self.is_vanished:
+            # Sleep longer when vanished to minimize background CPU usage
+            self.after(200, self._animate_center_hud)
+            return
+
         try:
             self.anim_angle += 0.03
             self.plasma_phase += 0.07
@@ -552,10 +659,12 @@ class JarvisHUD(ctk.CTk):
     # Command & Action Execution
     # -------------------------------------------------------------
     def _quick_action(self, instruction: str):
+        self._reset_inactivity_timer()
         self.state_label.configure(text="Processing...", text_color="#FFB703")
         threading.Thread(target=self._execute_brain_task, args=(instruction,), daemon=True).start()
 
     def _send_command(self):
+        self._reset_inactivity_timer()
         text = self.cmd_entry.get().strip()
         if not text:
             return
@@ -565,6 +674,7 @@ class JarvisHUD(ctk.CTk):
         threading.Thread(target=self._execute_brain_task, args=(text,), daemon=True).start()
 
     def _trigger_listen(self):
+        self._reset_inactivity_timer()
         self.btn_mic_orb.configure(state="disabled", border_color="#E879F9")
         self.state_label.configure(text="Listening...", text_color=COLOR_ACCENT_GLOW)
         self.is_listening = True
@@ -583,6 +693,7 @@ class JarvisHUD(ctk.CTk):
             self.ui_queue.put(("reset_mic_button", None))
 
     def _execute_brain_task(self, instruction: str):
+        self._reset_inactivity_timer()
         reply = brain.process_instruction(instruction)
         self.ui_queue.put(("modal_status", f"R-CHER: {reply[:60]}..."))
         self.ui_queue.put(("state_label", "Standby"))
@@ -594,9 +705,11 @@ class JarvisHUD(ctk.CTk):
         self.ui_queue.put(("wake_word_trigger", trailing_command))
 
     def _on_speaking_state(self, is_speaking: bool):
+        self._reset_inactivity_timer()
         self.ui_queue.put(("badge_speaking", is_speaking))
 
     def _on_listening_state(self, is_listening: bool):
+        self._reset_inactivity_timer()
         self.ui_queue.put(("badge_listening", is_listening))
 
     def _on_brain_status(self, is_processing: bool, status_text: str):
@@ -618,6 +731,7 @@ class JarvisHUD(ctk.CTk):
                     self.modal_status_lbl.configure(text=data)
                 elif event_type == "wake_word_trigger":
                     trailing = data
+                    self._pop_hud("Voice Wake Word ('Archer')")
                     self.state_label.configure(text="Listening...", text_color=COLOR_ACCENT_GLOW)
                     if trailing:
                         threading.Thread(target=self._execute_brain_task, args=(trailing,), daemon=True).start()
@@ -626,6 +740,14 @@ class JarvisHUD(ctk.CTk):
                             voice_output.speak("Yes, sir?")
                             self.after(100, self._trigger_listen)
                         threading.Thread(target=speak_and_activate, daemon=True).start()
+                elif event_type == "keyboard_wake_trigger":
+                    was_vanished = self.is_vanished
+                    self._pop_hud(f"Typed Name '{data}'")
+                    if was_vanished:
+                        def speak_and_greet():
+                            voice_output.speak("At your service, sir.")
+                            self.after(100, self._trigger_listen)
+                        threading.Thread(target=speak_and_greet, daemon=True).start()
                 elif event_type == "reset_mic_button":
                     self.btn_mic_orb.configure(state="normal", border_color=COLOR_ACCENT_GLOW)
                     self.is_listening = False

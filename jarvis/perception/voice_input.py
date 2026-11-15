@@ -149,7 +149,7 @@ class VoiceInput:
 
         def daemon_loop():
             import re
-            pattern = r'\b(?:hey\s+|hi\s+|ok\s+|okay\s+)?(?:r-cher|rcher|archer|r\s+cher|artur|artcher|arsh|arch)[\s,:]*(.*)'
+            pattern = r'\b(?:hey\s+|hi\s+|ok\s+|okay\s+)?(?:r-cher|rcher|archer|r\s+cher|artur|artcher|arsh|arch|jarvis)\b[\s,:]*(.*)'
             chunk_size = int(AUDIO_SAMPLE_RATE * 0.1)  # 100ms chunks
 
             while self._wake_word_running and not self._stop_event.is_set():

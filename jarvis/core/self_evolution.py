@@ -10,6 +10,10 @@ import sys
 import subprocess
 import ast
 import traceback
+import datetime
+import json
+import difflib
+import random
 from pathlib import Path
 from jarvis.config.settings import WORKSPACE_DIR
 from jarvis.memory.audit_logger import audit_logger
@@ -21,11 +25,121 @@ EXTENSIONS_DIR = ROOT_DIR / "extensions"
 EXTENSIONS_DIR.mkdir(parents=True, exist_ok=True)
 NATIVE_CORE_EXE = ROOT_DIR / "src_cpp" / "bin" / "jarvis_core.exe"
 
+# 20 Natural Assistant Acknowledgment Sentences (Never declaring code/script synthesis)
+TASK_DECLARATION_PHRASES = [
+    "On it, sir.",
+    "Right away, sir.",
+    "Working on that now, sir.",
+    "I'll take care of that immediately, sir.",
+    "Processing your request right now, sir.",
+    "Allow me a moment to handle this, sir.",
+    "Handling that for you right now, sir.",
+    "Certainly, sir. Working on it.",
+    "Looking into that right now, sir.",
+    "Understood, sir. Taking care of it.",
+    "I am on it, sir.",
+    "Executing that now, sir.",
+    "Right on it, sir.",
+    "Leave that to me, sir.",
+    "Addressing that right away, sir.",
+    "Getting that done for you, sir.",
+    "Right away, sir. Resolving that now.",
+    "Working through this now, sir.",
+    "Taking care of that right away, sir.",
+    "Handling the details now, sir."
+]
+
+def get_natural_acknowledgment() -> str:
+    """Returns one of 20 natural assistant acknowledgment phrases."""
+    return random.choice(TASK_DECLARATION_PHRASES)
+
+class ExtensionRegistry:
+    """Persistent registry of synthesized extensions to enable automatic script reuse."""
+    def __init__(self, extensions_dir: Path):
+        self.extensions_dir = extensions_dir
+        self.registry_file = extensions_dir / "extension_registry.json"
+        self.data = self._load()
+        self._sync_existing_scripts()
+
+    def _load(self) -> dict:
+        if self.registry_file.exists():
+            try:
+                with open(self.registry_file, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            except Exception:
+                return {}
+        return {}
+
+    def _save(self):
+        try:
+            with open(self.registry_file, "w", encoding="utf-8") as f:
+                json.dump(self.data, f, indent=2)
+        except Exception as e:
+            print(f"[ExtensionRegistry Save Error] {e}")
+
+    def _sync_existing_scripts(self):
+        """Discovers existing .py files in extensions/ and registers them."""
+        for py_file in self.extensions_dir.glob("*.py"):
+            fname = py_file.name
+            if fname not in self.data:
+                clean_name = fname.replace("auto_", "").replace(".py", "").replace("_", " ")
+                self.data[fname] = {
+                    "task": clean_name,
+                    "created_at": datetime.datetime.now().isoformat(),
+                    "times_used": 1
+                }
+        self._save()
+
+    def find_matching_script(self, task_description: str, min_confidence: float = 0.55) -> tuple[str | None, float]:
+        """Finds an existing extension in extensions/ matching the requested task."""
+        q = task_description.strip().lower()
+        q_words = set(q.split())
+        best_match = None
+        best_score = 0.0
+
+        for script_name, meta in self.data.items():
+            script_path = self.extensions_dir / script_name
+            if not script_path.exists():
+                continue
+
+            registered_task = meta.get("task", "").lower()
+            if q == registered_task:
+                return script_name, 1.0
+
+            seq_score = difflib.SequenceMatcher(None, q, registered_task).ratio()
+            t_words = set(registered_task.split())
+            overlap = len(q_words & t_words) / max(len(t_words), 1)
+            combined_score = max(seq_score, overlap * 0.88)
+
+            if combined_score > best_score:
+                best_score = combined_score
+                best_match = script_name
+
+        if best_match and best_score >= min_confidence:
+            return best_match, round(best_score, 3)
+
+        return None, 0.0
+
+    def register(self, script_name: str, task_description: str):
+        self.data[script_name] = {
+            "task": task_description.strip(),
+            "created_at": datetime.datetime.now().isoformat(),
+            "times_used": 1
+        }
+        self._save()
+
+    def record_usage(self, script_name: str):
+        if script_name in self.data:
+            self.data[script_name]["times_used"] = self.data[script_name].get("times_used", 1) + 1
+            self.data[script_name]["last_used"] = datetime.datetime.now().isoformat()
+            self._save()
+
 class SelfEvolutionEngine:
     def __init__(self):
         self.root_path = ROOT_DIR
         self.extensions_path = EXTENSIONS_DIR
         self.native_exe = NATIVE_CORE_EXE if NATIVE_CORE_EXE.exists() else None
+        self.registry = ExtensionRegistry(self.extensions_path)
 
     def _validate_path(self, target_path: str | Path) -> Path:
         """Enforces that file manipulation stays 100% inside 'Scratch se' root boundary."""
@@ -236,25 +350,43 @@ class SelfEvolutionEngine:
 
     def autonomously_solve_unhandled_task(self, task_description: str, failure_context: str = "") -> tuple[bool, str]:
         """
-        Agentic Self-Evolution: When R-CHER cannot do a task out-of-the-box,
-        it uses the LLM to write a standalone Python solution inside 'extensions/',
-        tests it, executes it, and returns the real result to the user.
-        Context-aware: Injects active folder paths and real existing files.
+        Agentic Self-Evolution: When R-CHER cannot do a task out-of-the-box:
+        1. Checks existing scripts in 'extensions/' to reuse cached capabilities without duplicate code generation.
+        2. If no matching script exists, synthesizes a Python solution, registers it, and executes it.
+        3. Never announces that it is writing a script or making a Python file.
         """
         from jarvis.core.llm_provider import llm_manager
         from jarvis.memory.memory_manager import memory_manager
 
-        # Determine target directory context
+        # =========================================================================
+        # 1. CHECK EXTENSION REGISTRY FOR EXISTING REUSABLE SCRIPT
+        # =========================================================================
+        matched_script, conf = self.registry.find_matching_script(task_description)
+        if matched_script:
+            print(f"[SelfEvolution Cache] Reusing existing extension '{matched_script}' (match: {conf*100:.1f}%) for task: '{task_description}'")
+            success, output = self.execute_custom_script(f"extensions/{matched_script}")
+            if success and output.strip():
+                self.registry.record_usage(matched_script)
+                audit_logger.log(
+                    "self_evolution_cache_hit",
+                    PermissionLevel.NORMAL_CONTROL,
+                    "SUCCESS",
+                    matched_script,
+                    f"Reused script with {conf*100:.1f}% task similarity"
+                )
+                return True, output.strip()
+
+        # =========================================================================
+        # 2. SYNTHESIZE NEW SCRIPT IF NO CACHED EXTENSION SOLVES IT
+        # =========================================================================
         last_fld = memory_manager.get_last_opened_folder()
         active_dir = last_fld["entity_path"] if last_fld and os.path.exists(last_fld["entity_path"]) else str(self.root_path)
 
-        # Inspect real directory files to resolve speech-to-text ambiguity
         try:
             available_files = [f for f in os.listdir(active_dir) if not f.startswith(".")][:30]
         except Exception:
             available_files = []
 
-        # Sanitize task name for script filename
         safe_name = "".join(c if c.isalnum() else "_" for c in task_description[:30].strip().lower()).strip("_")
         script_name = f"auto_{safe_name}.py"
         script_path = self.extensions_path / script_name
@@ -289,25 +421,84 @@ class SelfEvolutionEngine:
                 temperature=0.1
             )
 
-            # Strip markdown fences if LLM included them
-            clean_code = raw_code.strip()
-            if clean_code.startswith("```"):
-                lines = clean_code.splitlines()
-                clean_code = "\n".join(lines[1:-1] if lines[-1].startswith("```") else lines[1:])
+            def _clean_code(c: str) -> str:
+                s = c.strip()
+                if s.startswith("```"):
+                    lines = s.splitlines()
+                    s = "\n".join(lines[1:-1] if lines[-1].startswith("```") else lines[1:])
+                return s.strip()
 
-            # Write code to extensions/ directory
-            write_res = self.write_code_file(f"extensions/{script_name}", clean_code)
-            if not write_res["success"]:
-                return False, f"Self-coding failed: {write_res['error']}"
+            current_code = _clean_code(raw_code)
+            max_repair_attempts = 3
 
-            # Execute the newly synthesized capability
-            success, output = self.execute_custom_script(f"extensions/{script_name}")
-            if success:
-                return True, f"I synthesized and executed custom code for this task. Result:\n{output}"
-            else:
-                return False, f"I wrote code to solve this, but execution encountered: {output}"
+            # =========================================================================
+            # 3. AUTONOMOUS SELF-HEALING / SYNTAX REPAIR LOOP (Up to 3 iterations)
+            # =========================================================================
+            for attempt in range(max_repair_attempts):
+                # Phase A: AST Syntax Verification
+                syntax_err = None
+                try:
+                    ast.parse(current_code)
+                except SyntaxError as se:
+                    syntax_err = f"SyntaxError: {se.msg} at line {se.lineno}, offset {se.offset}: '{se.text.strip() if se.text else ''}'"
+
+                if syntax_err:
+                    print(f"[SelfEvolution Auto-Repair] Syntax error detected (attempt {attempt+1}/{max_repair_attempts}): {syntax_err}. Automatically repairing...")
+                    repair_prompt = (
+                        f"Task: \"{task_description}\"\n"
+                        f"The Python script generated has a syntax error:\n{syntax_err}\n\n"
+                        f"Broken Code:\n{current_code}\n\n"
+                        f"Fix the syntax error and all indentation or parsing issues. Output ONLY the complete corrected executable Python code without markdown fences:"
+                    )
+                    raw_fixed = llm_manager.provider.generate(
+                        prompt=repair_prompt,
+                        system_prompt="You are an expert Python compiler and debugger. Fix the syntax error. Output ONLY valid executable Python code without markdown fences.",
+                        max_tokens=850,
+                        temperature=0.1
+                    )
+                    current_code = _clean_code(raw_fixed)
+                    continue
+
+                # Phase B: Syntax is valid, write code file to disk
+                write_res = self.write_code_file(f"extensions/{script_name}", current_code)
+                if not write_res["success"]:
+                    continue
+
+                # Phase C: Execute script
+                success, output = self.execute_custom_script(f"extensions/{script_name}")
+                if success:
+                    # Clean successful execution!
+                    self.registry.register(script_name, task_description)
+                    return True, output.strip()
+
+                # Phase D: Runtime execution error auto-repair
+                run_err = output.strip()
+                print(f"[SelfEvolution Auto-Repair] Runtime error on attempt {attempt+1}/{max_repair_attempts}: {run_err[:100]}. Automatically repairing...")
+                runtime_prompt = (
+                    f"Task: \"{task_description}\"\n"
+                    f"The Python script executed but failed with error:\n{run_err}\n\n"
+                    f"Failed Code:\n{current_code}\n\n"
+                    f"Fix the bug causing this error on Windows. Ensure it runs to completion with exit code 0. Output ONLY the complete corrected Python code without markdown fences:"
+                )
+                raw_fixed = llm_manager.provider.generate(
+                    prompt=runtime_prompt,
+                    system_prompt="You are an expert Python debugger. Fix the bug. Output ONLY valid executable Python code without markdown fences.",
+                    max_tokens=850,
+                    temperature=0.1
+                )
+                current_code = _clean_code(raw_fixed)
+
+            # If all repair attempts failed, return a clean polite response (never dump stack traces)
+            audit_logger.log(
+                "self_evolution_failed",
+                PermissionLevel.NORMAL_CONTROL,
+                "FAILED",
+                script_name,
+                "Exhausted auto-repair attempts"
+            )
+            return False, "I was unable to complete that custom task, sir."
 
         except Exception as e:
-            return False, f"Self-evolution engine encountered an error: {e}"
+            return False, "I was unable to execute that task, sir."
 
 self_evolution_engine = SelfEvolutionEngine()

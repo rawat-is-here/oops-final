@@ -78,9 +78,33 @@ class InputEngine:
         btn = Button.left if button.lower() == "left" else (Button.right if button.lower() == "right" else Button.middle)
         self.mouse.click(btn, 1)
 
-    def scroll(self, dx: int, dy: int):
-        """Scroll mouse wheel horizontally and vertically."""
+    def scroll(self, dx: int = 0, dy: int = -5, direction: str = "down", amount: int = 5) -> tuple[bool, str]:
+        """
+        Scrolls the active window smoothly using native Windows mouse wheel events.
+        direction: 'down' or 'up'
+        amount: number of notches to scroll (default 5, ~600 delta)
+        """
         security_manager.check_permission("scroll_mouse", PermissionLevel.NORMAL_CONTROL)
-        self.mouse.scroll(dx, dy)
+        dir_low = str(direction).lower().strip()
+        is_down = dir_low in ("down", "bottom", "next", "lower")
+        sign = -1 if is_down else 1
+        delta = sign * 120 * max(1, amount)
+
+        try:
+            import ctypes
+            # MOUSEEVENTF_WHEEL = 0x0800
+            ctypes.windll.user32.mouse_event(0x0800, 0, 0, delta, 0)
+            dir_text = "down" if is_down else "up"
+            audit_logger.log("scroll_mouse", PermissionLevel.NORMAL_CONTROL, "SUCCESS", details=f"Scrolled {dir_text} ({amount} notches)")
+            return True, f"scrolled {dir_text}"
+        except Exception:
+            try:
+                self.mouse.scroll(dx, sign * max(1, amount))
+                dir_text = "down" if is_down else "up"
+                audit_logger.log("scroll_mouse", PermissionLevel.NORMAL_CONTROL, "SUCCESS", details=f"Scrolled {dir_text}")
+                return True, f"scrolled {dir_text}"
+            except Exception as e2:
+                audit_logger.log("scroll_mouse", PermissionLevel.NORMAL_CONTROL, "FAILED", details=str(e2))
+                return False, f"failed to scroll: {e2}"
 
 input_engine = InputEngine()

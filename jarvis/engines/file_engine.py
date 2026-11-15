@@ -37,6 +37,75 @@ class FileEngine:
             return str(WORKSPACE_DIR)
         return str(Path.home())
 
+    @staticmethod
+    def compute_match_confidence(query: str, candidate_name: str) -> float:
+        """
+        Computes a normalized confidence score [0.0 to 1.0] between a query and a candidate name.
+        Accounts for speech-to-text noise, stop words, substring containment, sequence similarity, and token overlap.
+        """
+        import difflib
+        q = query.strip().lower()
+        c = candidate_name.strip().lower()
+        if not q or not c:
+            return 0.0
+
+        if q == c:
+            return 1.0
+
+        # Strip common filler/conversational words
+        stop = {'folder', 'directory', 'the', 'a', 'an', 'file', 'named', 'called', 'on', 'in', 'desktop', 'documents', 'downloads', 'my', 'find', 'show', 'search', 'there', 'is', 'please'}
+        q_tokens = [w for w in q.replace('.', ' ').replace('-', ' ').replace('_', ' ').split() if w not in stop]
+        c_tokens = [w for w in c.replace('.', ' ').replace('-', ' ').replace('_', ' ').split() if w not in stop]
+
+        q_clean = " ".join(q_tokens) or q
+        c_clean = " ".join(c_tokens) or c
+
+        if q_clean == c_clean:
+            return 0.98
+
+        q_set = set(q_tokens)
+        c_set = set(c_tokens)
+
+        # 1. Word / Token similarity
+        token_score = 0.0
+        if q_set and c_set:
+            common = q_set & c_set
+            exact_overlap = len(common) / max(len(q_set), 1)
+            # Check partial word matches (e.g. 'scratch' vs 'scratches', 'safe' vs 'se')
+            similar_words = 0
+            for qw in q_set:
+                best_w_sim = max((difflib.SequenceMatcher(None, qw, cw).ratio() for cw in c_set), default=0.0)
+                if best_w_sim >= 0.70:
+                    similar_words += best_w_sim
+            word_sim_ratio = similar_words / max(len(q_set), 1)
+            token_score = max(exact_overlap, word_sim_ratio)
+
+        # 2. Sequence similarity
+        seq_ratio = difflib.SequenceMatcher(None, q_clean, c_clean).ratio()
+
+        # If neither token matches nor sequence is strong, penalize scattered letter matches
+        if token_score == 0.0 and seq_ratio < 0.60:
+            base_score = seq_ratio * 0.5
+        else:
+            base_score = max(seq_ratio, token_score)
+
+        # Substring bonus if one is a meaningful substring of the other
+        for qw in q_set:
+            if len(qw) >= 4 and any(qw in cw for cw in c_set):
+                base_score = max(base_score, 0.75)
+                break
+
+        # Extension check
+        for ext in ('.html', '.htm', '.txt', '.py', '.json', '.md', '.bat', '.pptx', '.pdf', '.docx', '.cpp', '.h', '.hpp'):
+            if ext in q:
+                if c.endswith(ext):
+                    base_score = min(1.0, base_score + 0.15)
+                else:
+                    base_score = max(0.0, base_score - 0.20)
+                break
+
+        return round(min(1.0, max(0.0, base_score)), 3)
+
     def list_folder_files(self, folder: str = "desktop", extension: str = "") -> list[dict]:
         """List files in target directory, optionally filtered by extension."""
         target_dir = self.resolve_folder_path(folder)
@@ -46,15 +115,15 @@ class FileEngine:
         types = [ext] if ext else None
         return self.search_files(file_types=types, base_dirs=[target_dir], limit=25)
 
-    def search_files(self, query: str = "", file_types: list[str] = None, base_dirs: list[str] = None, limit: int = 30) -> list[dict]:
+    def search_files(self, query: str = "", file_types: list[str] = None, base_dirs: list[str] = None, limit: int = 30, min_confidence: float = 0.40) -> list[dict]:
         """
         Fast disk search within authorized directories by filename, query string, or file extension.
-        Sorted by modification time (most recent first).
+        Filters candidates below min_confidence (default 40%) and sorts by nearest best match.
         """
         security_manager.check_permission("search_files", PermissionLevel.READ)
         target_dirs = base_dirs or self.authorized_dirs
-        query_lower = query.lower().strip()
         types_lower = [t.lower() if t.startswith(".") else f".{t.lower()}" for t in file_types] if file_types else []
+        query_strip = query.strip()
 
         matches = []
         for bdir in target_dirs:
@@ -69,8 +138,14 @@ class FileEngine:
                     ext = os.path.splitext(fname)[1].lower()
                     if types_lower and ext not in types_lower:
                         continue
-                    if query_lower and query_lower not in fname.lower():
-                        continue
+
+                    # Compute confidence score against query
+                    if query_strip:
+                        conf = self.compute_match_confidence(query_strip, fname)
+                        if conf < min_confidence:
+                            continue
+                    else:
+                        conf = 1.0
 
                     fpath = os.path.join(root, fname)
                     try:
@@ -79,6 +154,8 @@ class FileEngine:
                             "path": fpath,
                             "filename": fname,
                             "ext": ext,
+                            "confidence": conf,
+                            "confidence_percent": round(conf * 100, 1),
                             "size": stat.st_size,
                             "mtime": stat.st_mtime,
                             "mtime_formatted": datetime.datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M:%S")
@@ -86,20 +163,20 @@ class FileEngine:
                     except (OSError, PermissionError):
                         continue
 
-        # Sort descending by mtime (newest first)
-        matches.sort(key=lambda x: x["mtime"], reverse=True)
+        # Sort primarily by confidence score descending, secondarily by mtime descending
+        matches.sort(key=lambda x: (x["confidence"], x["mtime"]), reverse=True)
         results = matches[:limit]
-        audit_logger.log("search_files", PermissionLevel.READ, "SUCCESS", query, f"Found {len(results)} matches")
+        audit_logger.log("search_files", PermissionLevel.READ, "SUCCESS", query, f"Found {len(results)} matches (>= {int(min_confidence*100)}% conf)")
         return results
 
-    def search_folders(self, query: str = "", base_dirs: list[str] = None, limit: int = 15) -> list[dict]:
+    def search_folders(self, query: str = "", base_dirs: list[str] = None, limit: int = 15, min_confidence: float = 0.40) -> list[dict]:
         """
         Fast disk search within authorized directories specifically for folders/directories.
-        Matches query against folder name.
+        Filters candidates below min_confidence (default 40%) and sorts by nearest best match.
         """
         security_manager.check_permission("search_folders", PermissionLevel.READ)
         target_dirs = base_dirs or self.authorized_dirs
-        query_lower = query.lower().strip()
+        query_strip = query.strip()
         matches = []
         for bdir in target_dirs:
             if not os.path.exists(bdir):
@@ -107,27 +184,32 @@ class FileEngine:
             for root, dirs, _ in os.walk(bdir):
                 dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("node_modules", "__pycache__", "venv", ".venv")]
                 for dname in dirs:
-                    if query_lower in dname.lower():
+                    conf = self.compute_match_confidence(query_strip, dname) if query_strip else 1.0
+                    if conf >= min_confidence:
                         dpath = os.path.join(root, dname)
                         try:
                             stat = os.stat(dpath)
                             matches.append({
                                 "path": dpath,
                                 "name": dname,
+                                "confidence": conf,
+                                "confidence_percent": round(conf * 100, 1),
                                 "mtime": stat.st_mtime,
                                 "mtime_formatted": datetime.datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M:%S")
                             })
                         except (OSError, PermissionError):
                             continue
-        matches.sort(key=lambda x: x["mtime"], reverse=True)
+
+        # Sort primarily by confidence score descending, secondarily by mtime descending
+        matches.sort(key=lambda x: (x["confidence"], x["mtime"]), reverse=True)
         results = matches[:limit]
-        audit_logger.log("search_folders", PermissionLevel.READ, "SUCCESS", query, f"Found {len(results)} folders")
+        audit_logger.log("search_folders", PermissionLevel.READ, "SUCCESS", query, f"Found {len(results)} folders (>= {int(min_confidence*100)}% conf)")
         return results
 
-    def open_folder(self, folder_query_or_path: str) -> tuple[bool, str]:
+    def open_folder(self, folder_query_or_path: str, min_confidence: float = 0.40) -> tuple[bool, str]:
         """
         Open a directory in native Windows File Explorer.
-        Accepts an absolute path or a folder name to resolve.
+        Finds the nearest best match with at least min_confidence (40%).
         """
         import subprocess
         security_manager.check_permission("open_folder", PermissionLevel.NORMAL_CONTROL, target=folder_query_or_path)
@@ -135,26 +217,30 @@ class FileEngine:
 
         if os.path.isabs(path) and os.path.isdir(path):
             target_path = path
+            conf_note = ""
         else:
             alias_path = self.resolve_folder_path(path)
             if os.path.exists(alias_path) and path.lower() in ("desktop", "documents", "downloads", "workspace"):
                 target_path = alias_path
+                conf_note = ""
             else:
-                results = self.search_folders(path, limit=1)
-                if results:
+                results = self.search_folders(path, limit=1, min_confidence=min_confidence)
+                if results and results[0]["confidence"] >= min_confidence:
                     target_path = results[0]["path"]
+                    conf_pct = results[0]["confidence_percent"]
+                    conf_note = f" (nearest match with {conf_pct}% confidence)"
                 else:
-                    return False, f"folder '{path}' not found on laptop"
+                    return False, f"No matching folder found for '{path}' (confidence score below 40%)."
 
         try:
             os.startfile(target_path)
             audit_logger.log("open_folder", PermissionLevel.NORMAL_CONTROL, "SUCCESS", target_path, "Opened in Explorer")
-            return True, f"opened folder '{os.path.basename(target_path)}'"
+            return True, f"opened folder '{os.path.basename(target_path)}'{conf_note}"
         except Exception:
             try:
                 subprocess.Popen(["explorer.exe", target_path])
                 audit_logger.log("open_folder", PermissionLevel.NORMAL_CONTROL, "SUCCESS", target_path, "Opened via explorer.exe")
-                return True, f"opened folder '{os.path.basename(target_path)}'"
+                return True, f"opened folder '{os.path.basename(target_path)}'{conf_note}"
             except Exception as e2:
                 audit_logger.log("open_folder", PermissionLevel.NORMAL_CONTROL, "FAILED", target_path, str(e2))
                 return False, f"failed to open folder '{path}': {e2}"
@@ -338,20 +424,17 @@ class FileEngine:
             audit_logger.log("create_file", PermissionLevel.MODIFICATION, "FAILED", target_path, str(e))
             return {"success": False, "error": str(e)}
 
-    def resolve_file_in_folder(self, filename_or_query: str, folder_path: str = None) -> str | None:
+    def resolve_file_in_folder(self, filename_or_query: str, folder_path: str = None, min_confidence: float = 0.40) -> str | None:
         """
         Intelligently resolves a file inside a target folder.
-        Handles speech-to-text phonetic variations (e.g., 'hod' -> 'hud'),
-        fuzzy matches, and extension detection.
+        Finds the nearest best match with confidence >= min_confidence (default 40%).
         """
-        import difflib
         if folder_path is None or not os.path.exists(folder_path):
             from jarvis.config.settings import WORKSPACE_DIR
             folder_path = str(WORKSPACE_DIR)
 
-        query = filename_or_query.strip().lower()
-        # Direct check
-        direct = os.path.join(folder_path, filename_or_query.strip())
+        query = filename_or_query.strip()
+        direct = os.path.join(folder_path, query)
         if os.path.exists(direct) and os.path.isfile(direct):
             return direct
 
@@ -363,63 +446,98 @@ class FileEngine:
         if not files:
             return None
 
-        # 1. Exact case-insensitive match
+        candidates = []
         for f in files:
-            if f.lower() == query:
-                return os.path.join(folder_path, f)
+            conf = self.compute_match_confidence(query, f)
+            if conf >= min_confidence:
+                candidates.append((conf, f))
 
-        # 2. Extract potential extension from query (e.g. 'html', 'txt', 'py', 'json', 'bat')
-        detected_ext = None
-        for ext in (".html", ".htm", ".txt", ".py", ".json", ".md", ".bat", ".css", ".js"):
-            if ext in query or ext.strip(".") in query.split():
-                detected_ext = ext
-                break
-
-        # 3. Substring match
-        words = [w for w in query.replace(".", " ").split() if len(w) > 2 and w not in ("file", "document", "the", "that", "there", "edit")]
-        for f in files:
-            f_low = f.lower()
-            if any(w in f_low for w in words):
-                if detected_ext is None or f_low.endswith(detected_ext):
-                    return os.path.join(folder_path, f)
-
-        # 4. Extension-only match if only 1 file with that extension exists
-        if detected_ext:
-            ext_matches = [f for f in files if f.lower().endswith(detected_ext)]
-            if len(ext_matches) == 1:
-                return os.path.join(folder_path, ext_matches[0])
-
-        # 5. Fuzzy string similarity match
-        close = difflib.get_close_matches(query, [f.lower() for f in files], n=1, cutoff=0.4)
-        if close:
-            for f in files:
-                if f.lower() == close[0]:
-                    return os.path.join(folder_path, f)
+        if candidates:
+            candidates.sort(key=lambda x: x[0], reverse=True)
+            return os.path.join(folder_path, candidates[0][1])
 
         return None
 
-    def open_file_in_editor(self, filename_or_query: str, folder_path: str = None) -> tuple[bool, str]:
+    def open_file(self, filename_or_query: str, folder_path: str = None, force_editor: bool = False, min_confidence: float = 0.40) -> tuple[bool, str]:
         """
-        Opens a target file in the user's default code or text editor (VS Code, Notepad, or system default).
+        Intelligently opens a target file using its native default Windows application:
+        - Music / Audio (.mp3, .wav, .flac, .m4a, .aac, .ogg) -> Default Media Player / Groove
+        - Photos / Images (.png, .jpg, .jpeg, .gif, .bmp, .webp) -> Default Photos / Image Viewer
+        - Videos (.mp4, .mkv, .avi, .mov, .wmv) -> Default Media Player
+        - Documents & Presentations (.pdf, .docx, .pptx, .xlsx) -> Word, PowerPoint, Excel, or PDF Reader
+        - Code & Scripts (.py, .js, .html, .cpp, .json) -> VS Code or default code editor
         """
         import subprocess
-        target_path = self.resolve_file_in_folder(filename_or_query, folder_path)
+        target_path = self.resolve_file_in_folder(filename_or_query, folder_path, min_confidence=min_confidence)
         if not target_path or not os.path.exists(target_path):
-            return False, f"File matching '{filename_or_query}' was not found in folder."
+            matches = self.search_files(query=filename_or_query, limit=1, min_confidence=min_confidence)
+            if matches and matches[0]["confidence"] >= min_confidence:
+                target_path = matches[0]["path"]
+            else:
+                return False, f"No matching file found for '{filename_or_query}' (confidence score below 40%)."
 
         fname = os.path.basename(target_path)
-        # Try opening in VS Code first, then default OS application
-        try:
-            subprocess.Popen(["code", target_path], shell=True)
-            return True, f"Opened '{fname}' in VS Code for editing, sir."
-        except Exception:
-            pass
+        ext = os.path.splitext(target_path)[1].lower()
 
+        # Audio / Music
+        if ext in ('.mp3', '.wav', '.flac', '.aac', '.m4a', '.ogg', '.wma'):
+            try:
+                os.startfile(target_path)
+                return True, f"Opened music track '{fname}' in default media player, sir."
+            except Exception as e:
+                return False, f"Could not launch music player for '{fname}': {e}"
+
+        # Images & Photos
+        if ext in ('.png', '.jpg', '.jpeg', '.gif', '.bmp', '.webp', '.svg', '.ico'):
+            try:
+                os.startfile(target_path)
+                return True, f"Opened image '{fname}' in photo viewer, sir."
+            except Exception as e:
+                return False, f"Could not open image '{fname}': {e}"
+
+        # Videos
+        if ext in ('.mp4', '.mkv', '.avi', '.mov', '.wmv', '.webm', '.flv'):
+            try:
+                os.startfile(target_path)
+                return True, f"Opened video '{fname}' in media player, sir."
+            except Exception as e:
+                return False, f"Could not play video '{fname}': {e}"
+
+        # Documents & Office
+        if ext in ('.pdf', '.docx', '.doc', '.pptx', '.ppt', '.xlsx', '.xls'):
+            try:
+                os.startfile(target_path)
+                return True, f"Opened document '{fname}' in default application, sir."
+            except Exception as e:
+                return False, f"Could not open document '{fname}': {e}"
+
+        # Code & Scripts (or explicit editor request on text files)
+        code_extensions = ('.py', '.js', '.ts', '.html', '.css', '.json', '.cpp', '.c', '.h', '.hpp', '.bat', '.sh', '.yml', '.yaml')
+        if ext in code_extensions or force_editor:
+            try:
+                subprocess.Popen(["code", target_path], shell=True)
+                return True, f"Opened '{fname}' in VS Code, sir."
+            except Exception:
+                pass
+            try:
+                os.startfile(target_path)
+                return True, f"Opened '{fname}' in default editor, sir."
+            except Exception as e:
+                return False, f"Failed to open '{fname}' in editor: {e}"
+
+        # Fallback for all other files: Windows native association
         try:
             os.startfile(target_path)
-            return True, f"Opened '{fname}' in default editor, sir."
+            return True, f"Opened '{fname}' in default application, sir."
         except Exception as e:
-            return False, f"Failed to open '{fname}' in editor: {e}"
+            return False, f"Failed to open '{fname}': {e}"
+
+    def open_file_in_editor(self, filename_or_query: str, folder_path: str = None, min_confidence: float = 0.40) -> tuple[bool, str]:
+        """
+        Opens a target file in code editor.
+        If called on audio, image, or video, intelligently routes to native media player/photo viewer instead of VS Code.
+        """
+        return self.open_file(filename_or_query, folder_path=folder_path, force_editor=True, min_confidence=min_confidence)
 
     def edit_file(self, filename_or_query: str, folder_path: str = None, target_block: str = "", replacement_block: str = "", append_text: str = "", instruction: str = "") -> tuple[bool, str]:
         """

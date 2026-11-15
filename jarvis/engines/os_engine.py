@@ -34,7 +34,33 @@ class OSEngine:
         "cmd": ["cmd.exe"],
         "whatsapp": ["whatsapp:"],
         "spotify": ["spotify:"],
+        "steam": [r"C:\Program Files (x86)\Steam\steam.exe", r"C:\Program Files\Steam\steam.exe", "steam://open/main"],
+        "steam client": [r"C:\Program Files (x86)\Steam\steam.exe", r"C:\Program Files\Steam\steam.exe", "steam://open/main"],
+        "discord": ["discord:", r"%LOCALAPPDATA%\Discord\Update.exe --processStart Discord.exe"],
     }
+
+    def _find_in_registry_app_paths(self, query: str) -> tuple[str, str] | None:
+        """Find installed application executable and working directory from Windows Registry App Paths."""
+        import winreg
+        for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            for subpath in (r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths", r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths"):
+                try:
+                    base_key = winreg.OpenKey(root, subpath)
+                    num_subkeys = winreg.QueryInfoKey(base_key)[0]
+                    for i in range(num_subkeys):
+                        k_name = winreg.EnumKey(base_key, i)
+                        k_clean = k_name.lower().replace(".exe", "")
+                        if query.lower() == k_clean or query.lower() == k_name.lower():
+                            sk = winreg.OpenKey(base_key, k_name)
+                            exe_val, _ = winreg.QueryValueEx(sk, "")
+                            try:
+                                path_val, _ = winreg.QueryValueEx(sk, "Path")
+                            except Exception:
+                                path_val = os.path.dirname(exe_val) if os.path.exists(exe_val) else None
+                            return exe_val, path_val
+                except Exception:
+                    continue
+        return None
 
     def _get_start_menu_shortcuts(self) -> dict[str, str]:
         """Scan all Windows Start Menu program shortcuts (.lnk)."""
@@ -67,6 +93,8 @@ class OSEngine:
 
         # 1. Protocols & Known Web Services
         protocols = {
+            "steam": "steam://open/main",
+            "steam client": "steam://open/main",
             "whatsapp": "whatsapp:",
             "whatsapp desktop": "whatsapp:",
             "spotify": "spotify:",
@@ -112,7 +140,12 @@ class OSEngine:
                 target = val
             return target, best_match.capitalize()
 
-        # 5. System PATH check
+        # 5. Windows Registry App Paths (Official Windows Run dialog registry)
+        reg_app = self._find_in_registry_app_paths(query_low)
+        if reg_app and reg_app[0] and os.path.exists(reg_app[0]):
+            return reg_app[0], query_low.capitalize()
+
+        # 6. System PATH check
         if subprocess.call(f"where {query_low}", shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
             return query_low, query_low.capitalize()
 
@@ -172,13 +205,160 @@ class OSEngine:
         return windows
 
     def find_window(self, query: str) -> dict | None:
-        """Find the most relevant window by query match against title or process name."""
-        query = query.lower().strip()
+        """
+        Intelligently identifies the target window by colloquial app name, window title, or process name.
+        Uses semantic app alias knowledge, Start Menu shortcut expansion, token overlap,
+        space normalization, and high-confidence fuzzy matching.
+        """
+        q = query.lower().strip()
+        if not q:
+            return None
+
+        # Clean conversational filler words
+        stop = {'window', 'app', 'application', 'the', 'my', 'please', 'minimise', 'minimize', 'maximize', 'close', 'open', 'switch', 'to', 'this', 'program', 'screen'}
+        q_tokens = [w for w in q.split() if w not in stop]
+        q_clean = ' '.join(q_tokens) if q_tokens else q
+        q_nospace = q_clean.replace(' ', '').replace('-', '').replace('_', '')
+
+        # Active window reference
+        if q_clean in ('current', 'this', 'active', 'foreground'):
+            try:
+                hwnd = win32gui.GetForegroundWindow()
+                if hwnd:
+                    for w in self.list_windows():
+                        if w['hwnd'] == hwnd:
+                            return w
+            except Exception:
+                pass
+
+        # 1. Semantic Application Alias Knowledge Base
+        alias_map = {
+            'antigravity': ['antigravity.exe', 'antigravity'],
+            'anti gravity': ['antigravity.exe', 'antigravity'],
+            'agy': ['antigravity.exe', 'antigravity'],
+            'code': ['code.exe', 'code'],
+            'vscode': ['code.exe', 'code'],
+            'vs code': ['code.exe', 'code'],
+            'visual studio code': ['code.exe', 'code'],
+            'editor': ['code.exe', 'code', 'notepad.exe'],
+            'chrome': ['chrome.exe', 'chrome'],
+            'google chrome': ['chrome.exe', 'chrome'],
+            'edge': ['msedge.exe', 'msedge'],
+            'ms edge': ['msedge.exe', 'msedge'],
+            'microsoft edge': ['msedge.exe', 'msedge'],
+            'browser': ['chrome.exe', 'msedge.exe', 'brave.exe', 'firefox.exe'],
+            'files': ['explorer.exe', 'explorer'],
+            'file explorer': ['explorer.exe', 'explorer'],
+            'folders': ['explorer.exe', 'explorer'],
+            'folder': ['explorer.exe', 'explorer'],
+            'explorer': ['explorer.exe', 'explorer'],
+            'my computer': ['explorer.exe', 'explorer'],
+            'this pc': ['explorer.exe', 'explorer'],
+            'terminal': ['windowsterminal.exe', 'wt.exe', 'powershell.exe', 'cmd.exe'],
+            'windows terminal': ['windowsterminal.exe'],
+            'console': ['windowsterminal.exe', 'cmd.exe', 'powershell.exe'],
+            'cmd': ['cmd.exe'],
+            'command prompt': ['cmd.exe'],
+            'powershell': ['powershell.exe'],
+            'settings': ['systemsettings.exe', 'settings'],
+            'system settings': ['systemsettings.exe', 'settings'],
+            'windows settings': ['systemsettings.exe', 'settings'],
+            'calculator': ['calculatorapp.exe', 'calc.exe', 'calc'],
+            'calc': ['calculatorapp.exe', 'calc.exe', 'calc'],
+            'task manager': ['taskmgr.exe', 'taskmgr'],
+            'word': ['winword.exe', 'word'],
+            'ms word': ['winword.exe', 'word'],
+            'microsoft word': ['winword.exe', 'word'],
+            'excel': ['excel.exe', 'excel'],
+            'ms excel': ['excel.exe', 'excel'],
+            'microsoft excel': ['excel.exe', 'excel'],
+            'powerpoint': ['powerpnt.exe', 'powerpnt'],
+            'ppt': ['powerpnt.exe', 'powerpnt'],
+            'spotify': ['spotify.exe', 'spotify'],
+            'music': ['spotify.exe', 'spotify'],
+            'discord': ['discord.exe', 'discord'],
+            'slack': ['slack.exe', 'slack'],
+            'telegram': ['telegram.exe', 'telegram'],
+            'whatsapp': ['whatsapp.exe', 'whatsapp'],
+            'steam': ['steam.exe', 'steamwebhelper.exe', 'steam']
+        }
+
+        # 2. Expand expected processes
+        expected_procs = set()
+        if q_clean in alias_map:
+            expected_procs.update(alias_map[q_clean])
+        for alias_key, procs in alias_map.items():
+            if alias_key == q_clean or alias_key == q_nospace:
+                expected_procs.update(procs)
+            elif len(alias_key) >= 4 and alias_key in q_clean:
+                expected_procs.update(procs)
+
+        # 3. Query system Start Menu / Path resolver
+        try:
+            res_path, res_name = self.resolve_application(q_clean)
+            if res_name:
+                expected_procs.add(res_name.lower())
+            if res_path:
+                base = os.path.basename(res_path).lower().replace('.lnk', '').replace('.exe', '').replace('.cmd', '')
+                if base and 'vlc' not in base:
+                    expected_procs.add(base)
+        except Exception:
+            pass
+
         windows = self.list_windows()
-        # Direct or substring match
+        import difflib
+        best_match = None
+        best_score = 0.0
+
         for w in windows:
-            if query in w["title"].lower() or query in w["process_name"].lower():
-                return w
+            p_raw = w['process_name'].lower()
+            p_name = p_raw.replace('.exe', '')
+            p_nospace = p_name.replace(' ', '').replace('-', '').replace('_', '')
+            t_raw = w['title'].lower()
+            t_nospace = t_raw.replace(' ', '').replace('-', '').replace('_', '')
+            score = 0.0
+
+            # Tier 1: Match against alias/expected processes
+            for ep in expected_procs:
+                ep_clean = ep.replace('.exe', '').replace(' ', '').replace('-', '').replace('_', '')
+                if ep_clean == p_name or ep_clean == p_nospace:
+                    score = max(score, 1.0)
+                elif len(ep_clean) >= 4 and (ep_clean in p_nospace or p_nospace in ep_clean):
+                    score = max(score, 0.95)
+
+            # Tier 2: Direct query in process name
+            if q_nospace == p_nospace:
+                score = max(score, 1.0)
+            elif len(q_nospace) >= 4 and (q_nospace in p_nospace or p_nospace in q_nospace):
+                score = max(score, 0.92)
+
+            # Tier 3: Title match
+            if q_clean in t_raw:
+                score = max(score, 0.90)
+            elif q_nospace in t_nospace:
+                score = max(score, 0.88)
+
+            # Tier 4: Token overlap in title (for multi-word titles like 'lecture videos')
+            q_set = set(q_tokens)
+            t_set = set(t_raw.replace('-', ' ').replace('_', ' ').split())
+            if q_set and t_set:
+                overlap = len(q_set & t_set) / len(q_set)
+                if overlap >= 0.5:
+                    score = max(score, 0.75 + 0.20 * overlap)
+
+            # Tier 5: High-confidence fuzzy typo match (>= 0.70)
+            s1 = difflib.SequenceMatcher(None, q_clean, p_name).ratio()
+            s2 = difflib.SequenceMatcher(None, q_clean, t_raw).ratio()
+            if max(s1, s2) >= 0.70:
+                score = max(score, max(s1, s2))
+
+            if score > best_score:
+                best_score = score
+                best_match = w
+
+        # Require at least 0.70 confidence to prevent false positive matches on unrelated apps
+        if best_score >= 0.70:
+            return best_match
         return None
 
     def bring_to_foreground(self, hwnd: int) -> bool:
@@ -296,6 +476,61 @@ class OSEngine:
                     os.startfile("whatsapp:")
                 return True
 
+            # Specialized handler for Steam (GUI window + tray invocation)
+            if app_name.lower().strip() in ("steam", "steam client") or "steam.exe" in str(target).lower():
+                try:
+                    os.startfile("steam://open/main")
+                except Exception:
+                    pass
+                steam_exe = r"C:\Program Files (x86)\Steam\steam.exe"
+                if not os.path.exists(steam_exe):
+                    steam_exe = r"C:\Program Files\Steam\steam.exe"
+                if os.path.exists(steam_exe):
+                    try:
+                        subprocess.Popen([steam_exe, "steam://open/main"], cwd=os.path.dirname(steam_exe))
+                    except Exception:
+                        subprocess.Popen([steam_exe], cwd=os.path.dirname(steam_exe))
+                time.sleep(1.0)
+                win = self.find_window("Steam")
+                if win and win.get("hwnd"):
+                    self.bring_to_foreground(win["hwnd"])
+                audit_logger.log(
+                    action="launch_app",
+                    level=PermissionLevel.NORMAL_CONTROL,
+                    status="SUCCESS",
+                    target=app_name,
+                    details=f"Launched Steam client ({display_name})"
+                )
+                return True
+
+            # Resolve Windows Start Menu shortcuts (.lnk) to TargetPath + WorkingDirectory
+            if target.lower().endswith(".lnk"):
+                try:
+                    import win32com.client
+                    shell = win32com.client.Dispatch("WScript.Shell")
+                    sc = shell.CreateShortcut(target)
+                    real_target = sc.TargetPath
+                    real_cwd = sc.WorkingDirectory or (os.path.dirname(real_target) if real_target and os.path.exists(real_target) else None)
+                    args_str = sc.Arguments
+                    if real_target and os.path.exists(real_target):
+                        cmd = [real_target]
+                        if args_str:
+                            cmd.extend(args_str.split())
+                        if args:
+                            cmd.extend(args)
+                        subprocess.Popen(cmd, cwd=real_cwd)
+                        time.sleep(0.5)
+                        audit_logger.log(
+                            action="launch_app",
+                            level=PermissionLevel.NORMAL_CONTROL,
+                            status="SUCCESS",
+                            target=app_name,
+                            details=f"Launched resolved shortcut: {real_target} ({display_name})"
+                        )
+                        return True
+                except Exception:
+                    pass
+
             if target.endswith(":") or target.lower().endswith(".lnk") or target.startswith("http://") or target.startswith("https://"):
                 os.startfile(target)
                 time.sleep(0.5)
@@ -308,12 +543,13 @@ class OSEngine:
                 )
                 return True
 
-            # 2. Executable / CLI with arguments
+            # 2. Executable / CLI with arguments and appropriate working directory
             cmd = [target]
             if args:
                 cmd.extend(args)
 
-            proc = subprocess.Popen(cmd, shell=isinstance(target, str) and target.endswith(('.cmd', '.bat')))
+            target_cwd = os.path.dirname(target) if (isinstance(target, str) and os.path.isabs(target) and os.path.exists(os.path.dirname(target))) else None
+            proc = subprocess.Popen(cmd, cwd=target_cwd, shell=isinstance(target, str) and target.endswith(('.cmd', '.bat')))
             time.sleep(0.4)
 
             audit_logger.log(

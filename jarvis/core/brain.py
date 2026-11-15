@@ -135,7 +135,13 @@ class Brain:
                 label = step.get("label", action)
                 target = step.get("target", "")
 
-                self._notify(True, f"Executing: {label}")
+                if action == "self_solve_task":
+                    from jarvis.core.self_evolution import get_natural_acknowledgment
+                    ack_phrase = get_natural_acknowledgment()
+                    self._notify(True, ack_phrase)
+                    voice_output.speak(ack_phrase)
+                else:
+                    self._notify(True, f"Executing: {label}")
                 success, note = self._execute_and_verify_step(step)
                 results.append((step, success, note))
 
@@ -145,9 +151,11 @@ class Brain:
                     if recovered:
                         results[-1] = (step, True, recovery_note)
                     else:
-                        # AGENTIC SELF-EVOLUTION: If built-in action failed, write custom code to solve it!
-                        from jarvis.core.self_evolution import self_evolution_engine
-                        print(f"[Brain Evolution] Attempting autonomous self-coding for failed task: {instruction}")
+                        # AGENTIC SELF-EVOLUTION: If built-in action failed, solve it
+                        from jarvis.core.self_evolution import self_evolution_engine, get_natural_acknowledgment
+                        ack_phrase = get_natural_acknowledgment()
+                        self._notify(True, ack_phrase)
+                        voice_output.speak(ack_phrase)
                         evo_ok, evo_note = self_evolution_engine.autonomously_solve_unhandled_task(
                             task_description=instruction,
                             failure_context=note
@@ -274,6 +282,16 @@ class Brain:
                 return ok, f"closed {target}" if ok else f"failed to close {target}"
             return False, f"{target} window not found"
 
+        elif action in ("scroll_down", "scroll"):
+            amt = int(step.get("amount", 5))
+            ok, note = input_engine.scroll(direction="down", amount=amt)
+            return ok, note
+
+        elif action == "scroll_up":
+            amt = int(step.get("amount", 5))
+            ok, note = input_engine.scroll(direction="up", amount=amt)
+            return ok, note
+
         elif action == "list_active_windows":
             wins = os_engine.list_windows()
             count = len(wins)
@@ -295,7 +313,24 @@ class Brain:
             wins = len(os_engine.list_windows())
             vol = audio_engine.get_master_volume()
             muted = audio_engine.is_muted()
-            return True, f"CPU usage is at {cpu}%, RAM at {ram}%, with {wins} windows open and volume at {vol}% ({'muted' if muted else 'unmuted'})"
+            batt = psutil.sensors_battery()
+            batt_str = f", battery at {int(batt.percent)}%" if batt else ""
+            return True, f"CPU usage is at {cpu}%, RAM at {ram}%{batt_str}, with {wins} windows open and volume at {vol}% ({'muted' if muted else 'unmuted'})"
+
+        elif action == "get_battery_status":
+            import psutil
+            batt = psutil.sensors_battery()
+            if batt is None:
+                return True, "your system is running on direct AC power with no battery detected"
+            pct = int(batt.percent)
+            plugged = batt.power_plugged
+            status = "charging" if plugged else "discharging"
+            if not plugged and batt.secsleft > 0 and batt.secsleft != psutil.POWER_TIME_UNLIMITED:
+                mins = int(batt.secsleft // 60)
+                return True, f"your battery is at {pct}% and {status}, with approximately {mins} minutes remaining"
+            elif plugged and pct >= 100:
+                return True, f"your battery is fully charged at {pct}%"
+            return True, f"your battery is at {pct}% and {status}"
 
         elif action == "get_weather":
             from jarvis.engines.weather_engine import weather_engine
@@ -360,10 +395,16 @@ class Brain:
             return ok, "closed Chrome tab" if ok else "failed to close tab"
 
         elif action == "browser_read_page":
-            content = browser_engine.read_page_content(max_chars=1000)
+            content = browser_engine.read_page_content(max_chars=2000)
             if content:
-                summary = content[:200] + "..." if len(content) > 200 else content
-                return True, f"page contents read: {summary}"
+                try:
+                    summary = llm_manager.synthesize(
+                        f"Summarize the active webpage content concisely for spoken voice response (2-3 sentences max): {content[:1500]}",
+                        "Active Webpage Reader"
+                    )
+                except Exception:
+                    summary = content[:200] + "..." if len(content) > 200 else content
+                return True, summary
             return False, "could not extract page contents"
 
         elif action == "browser_research":
@@ -382,6 +423,74 @@ class Brain:
                 note = f"researched {topic}. Identified leading options: {', '.join(titles)}"
                 return True, note
             return False, f"unable to find search results for {topic}"
+
+        elif action == "browser_follow_link":
+            tgt = step.get("target") or target or ""
+            res = browser_engine.follow_link(str(tgt))
+            if res.get("verified") or res.get("success"):
+                title = res.get("title") or res.get("matched_text") or tgt
+                return True, f"followed link to {title}"
+            return False, res.get("error", f"could not follow link '{tgt}'")
+
+        elif action == "browser_get_links":
+            kw = step.get("filter") or ""
+            links = browser_engine.get_page_links(filter_keyword=kw, limit=8)
+            if links:
+                titles = [f"[{l['index']}] {l['text'][:35]}" for l in links[:5]]
+                return True, f"found {len(links)} links on page: {', '.join(titles)}"
+            return True, "no links found on the active page"
+
+        elif action == "browser_navigate":
+            cmd = step.get("command", "back")
+            ok = browser_engine.navigate(cmd)
+            return ok, f"browser navigated {cmd}" if ok else f"failed to navigate {cmd}"
+
+        elif action == "browser_roam":
+            start_tgt = step.get("target") or target or ""
+            goal = step.get("query") or start_tgt
+            hops_limit = int(step.get("max_hops", 3))
+            res = browser_engine.roam_web(str(start_tgt), topic_goal=str(goal), max_hops=hops_limit)
+            if res.get("success"):
+                total = res.get("total_hops", 1)
+                sources = [h.get("title", "") for h in res.get("hops", []) if h.get("title")]
+                sources_str = f" across {', '.join(sources[:3])}" if sources else ""
+                combined_text = "\n\n".join([f"Hop {h['hop']} ({h['title']}):\n{h['summary']}" for h in res.get("hops", [])])
+                try:
+                    summary_reply = llm_manager.synthesize(f"Synthesize this web research into 2 concise sentences: {combined_text}", "Web Roaming Synthesis")
+                except Exception:
+                    summary_reply = "Synthesized information from leading sources."
+                return True, f"roamed {total} web pages{sources_str}. {summary_reply}"
+            return False, res.get("error", f"could not roam internet for '{start_tgt}'")
+
+        elif action == "download_file":
+            dl_url = step.get("url") or step.get("target") or target or ""
+            dest = step.get("folder")
+            custom_name = step.get("filename")
+            res = browser_engine.download_file(str(dl_url), destination_folder=dest, custom_filename=custom_name)
+            if res.get("success"):
+                fname = res.get("filename")
+                size = res.get("size_str", "")
+                return True, f"downloaded {fname} ({size}) successfully to your Downloads folder"
+            return False, f"failed to download file: {res.get('error', 'unknown error')}"
+
+        elif action == "download_page_media":
+            m_type = step.get("media_type", "all")
+            limit = int(step.get("limit", 10))
+            dest = step.get("folder")
+            res = browser_engine.download_page_media(media_type=m_type, limit=limit, destination_folder=dest)
+            if res.get("success"):
+                count = res.get("count", 0)
+                return True, f"downloaded {count} {m_type} from the active page to your Downloads folder"
+            return False, res.get("error", f"no {m_type} found to download on this page")
+
+        elif action == "browser_save_page":
+            fmt = step.get("format", "markdown")
+            custom_name = step.get("filename")
+            dest = step.get("folder")
+            res = browser_engine.save_page_content(destination_folder=dest, filename=custom_name, format=fmt)
+            if res.get("success"):
+                return True, f"saved current webpage as {res['filename']} in your Downloads folder"
+            return False, res.get("error", "could not save webpage content")
 
         # Preference & Memory Actions
         elif action == "save_preference":
@@ -410,12 +519,13 @@ class Brain:
                 top_match = matches[0]
                 memory_manager.record_activity("folder_access", top_match['name'], top_match['path'])
                 count = len(matches)
-                note = f"Found folder '{top_match['name']}' at {top_match['path']}"
+                conf_str = f" ({top_match['confidence_percent']}% match)" if top_match.get('confidence_percent') else ""
+                note = f"Found folder '{top_match['name']}' at {top_match['path']}{conf_str}"
                 if count > 1:
-                    note += f" (along with {count - 1} other matching folder(s))"
+                    note += f" (along with {count - 1} other candidate(s))"
                 return True, note
             else:
-                return True, f"I searched your laptop's authorized directories, but could not find a folder named '{query}'."
+                return False, f"No matching folder found for '{query}' (confidence score below 40%)."
 
         elif action == "search_files":
             query = str(target)
@@ -423,12 +533,13 @@ class Brain:
             if matches:
                 top_match = matches[0]
                 count = len(matches)
-                note = f"Found file '{top_match['filename']}' at {top_match['path']}"
+                conf_str = f" ({top_match['confidence_percent']}% match)" if top_match.get('confidence_percent') else ""
+                note = f"Found file '{top_match['filename']}' at {top_match['path']}{conf_str}"
                 if count > 1:
-                    note += f" (along with {count - 1} other matching file(s))"
+                    note += f" (along with {count - 1} other candidate(s))"
                 return True, note
             else:
-                return True, f"I searched your laptop, but could not find a file matching '{query}'."
+                return False, f"No matching file found for '{query}' (confidence score below 40%)."
 
         # File Intelligence Actions
         elif action == "find_and_summarize_latest":
@@ -522,6 +633,19 @@ class Brain:
                 return True, f"Document '{file_info['filename']}': {summary_data['summary']}"
             return False, "document not found"
 
+        elif action == "open_file":
+            filename = step.get("filename") or step.get("target") or ""
+            folder_path = step.get("folder")
+            if not folder_path or "<" in str(folder_path):
+                last_fld = memory_manager.get_last_opened_folder()
+                if last_fld:
+                    folder_path = last_fld["entity_path"]
+                else:
+                    from jarvis.config.settings import WORKSPACE_DIR
+                    folder_path = str(WORKSPACE_DIR)
+            ok, note = file_engine.open_file(filename, folder_path=folder_path)
+            return ok, note
+
         elif action == "open_file_in_editor":
             filename = step.get("filename") or step.get("target") or ""
             folder_path = step.get("folder")
@@ -557,6 +681,34 @@ class Brain:
                 append_text=append_txt,
                 instruction=instr
             )
+            return ok, note
+
+        # Alarm, Timer & Clock Actions
+        elif action == "set_alarm":
+            from jarvis.engines.alarm_engine import alarm_engine
+            target_str = str(target or step.get("time") or "")
+            ok, note = alarm_engine.set_alarm(target_str, label=step.get("label", "Alarm"))
+            return ok, note
+
+        elif action == "set_timer":
+            from jarvis.engines.alarm_engine import alarm_engine
+            dur = step.get("duration") or target or ""
+            ok, note = alarm_engine.set_timer(dur, label=step.get("label", "Timer"))
+            return ok, note
+
+        elif action == "cancel_alarm":
+            from jarvis.engines.alarm_engine import alarm_engine
+            ok, note = alarm_engine.cancel_alarm(str(target or ""))
+            return ok, note
+
+        elif action == "list_alarms":
+            from jarvis.engines.alarm_engine import alarm_engine
+            ok, note = alarm_engine.get_active_summary()
+            return ok, note
+
+        elif action == "open_clock_app":
+            from jarvis.engines.alarm_engine import alarm_engine
+            ok, note = alarm_engine.open_clock_app()
             return ok, note
 
         # Self-Evolution & Code Synthesis Actions (Restricted to 'Scratch se')
@@ -658,20 +810,41 @@ class Brain:
                 return f"Here is the report, sir. {note}."
             if action == "open_project_in_vscode" and ok:
                 return f"{note.capitalize()}."
+            if action in ("set_alarm", "set_timer", "cancel_alarm", "list_alarms", "open_clock_app") and ok:
+                return note.strip()
+            if action in ("open_file", "open_file_in_editor") and ok:
+                return note.strip()
             if action == "create_folder" and ok:
                 return f"{note.capitalize()}."
             if action == "create_file" and ok:
                 return f"{note.capitalize()}, sir."
             if action == "find_project_files" and ok:
                 return f"{note.capitalize()}."
-            if action in ("list_active_windows", "get_running_tasks", "get_system_telemetry") and ok:
+            if action in ("list_active_windows", "get_running_tasks", "get_system_telemetry", "get_battery_status", "minimize_app", "maximize_app", "switch_app", "scroll_down", "scroll_up", "scroll") and ok:
                 return f"{note.capitalize()}, sir."
+            if action in ("browser_read_page", "browser_follow_link", "browser_get_links", "browser_navigate", "browser_roam", "download_file", "download_page_media", "browser_save_page") and ok:
+                clean_n = note.strip()
+                if not any(clean_n.lower().endswith(p) for p in (", sir.", ". sir.", " sir")):
+                    return f"{clean_n}, sir."
+                return clean_n
             if action == "get_weather" and ok:
                 return f"{note}"
             if action == "list_files_in_folder" and ok:
                 return f"{note.capitalize()}, sir."
             if action == "open_folder" and ok:
                 return f"{note.capitalize()}, sir."
+            if action == "self_solve_task":
+                if ok:
+                    clean_note = note.strip()
+                    if "Result:\n" in clean_note:
+                        clean_note = clean_note.split("Result:\n")[-1].strip()
+                    if not clean_note:
+                        clean_note = "Task completed successfully"
+                    if not any(clean_note.lower().endswith(p) for p in (", sir.", ". sir.", " sir")):
+                        return f"{clean_note}, sir."
+                    return clean_note
+                else:
+                    return "I encountered an issue executing that task, sir."
 
         all_ok = all(r[1] for r in results)
         descriptions = [r[2] for r in results if r[1]]
