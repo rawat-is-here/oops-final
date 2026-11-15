@@ -1,12 +1,14 @@
 """
 JARVIS Media Engine: Intelligent multi-platform media playback and control.
-Supports native Spotify desktop, Spotify web player, and YouTube.
-Automatically searches artists and songs, triggers immediate playback in the user's browser or desktop player,
-and provides Windows virtual hardware media key controls (play/pause, next, previous).
+Supports native Spotify desktop, Spotify web player, YouTube, local video/audio playback,
+Windows System Media Transport Controls (SMTC) introspection, and WASAPI audio stream probing.
+Adheres strictly to C++ OOP abstraction patterns.
 """
+import abc
 import os
 import re
 import time
+import json
 import ctypes
 import subprocess
 import urllib.parse
@@ -16,6 +18,118 @@ from jarvis.memory.audit_logger import audit_logger
 from jarvis.memory.memory_manager import memory_manager
 from jarvis.engines.os_engine import os_engine
 from jarvis.engines.input_engine import input_engine
+
+
+# ============================================================================
+# C++ OOP ARCHITECTURE: MEDIA PROBING & SMTC CONTROLLER
+# ============================================================================
+
+class IAudioStreamProbe(abc.ABC):
+    """Pure virtual interface for querying live audio streams across the OS."""
+
+    @abc.abstractmethod
+    def probe_streams(self) -> list[dict]:
+        """Returns list of active audio streaming processes with peak levels."""
+        pass
+
+
+class WasapiAudioProbe(IAudioStreamProbe):
+    """Probes Windows Core Audio API (WASAPI) via pycaw for active audio meters."""
+
+    def probe_streams(self) -> list[dict]:
+        results = []
+        try:
+            from pycaw.pycaw import AudioUtilities, IAudioMeterInformation
+            for s in AudioUtilities.GetAllSessions():
+                if not s.Process:
+                    continue
+                try:
+                    meter = s._ctl.QueryInterface(IAudioMeterInformation)
+                    peak = float(meter.GetPeakValue()) if meter else 0.0
+                    results.append({
+                        "name": s.Process.name(),
+                        "pid": s.Process.pid,
+                        "peak": peak,
+                        "is_streaming": peak > 0.0005
+                    })
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        return results
+
+
+class ISMTCSessionController(abc.ABC):
+    """Pure virtual interface for Windows System Media Transport Controls."""
+
+    @abc.abstractmethod
+    def get_session_info(self) -> dict | None:
+        pass
+
+    @abc.abstractmethod
+    def execute_action(self, action: str) -> tuple[bool, str]:
+        pass
+
+
+class WindowsSMTCController(ISMTCSessionController):
+    """Controls WinRT System Media Transport Controls via PowerShell bridge."""
+
+    def __init__(self):
+        self._script_path = os.path.join(os.path.dirname(__file__), "smtc_helper.ps1")
+
+    def _friendly_app_name(self, app_id: str) -> str:
+        low = app_id.lower()
+        if "zune" in low or "media.player" in low:
+            return "Windows Media Player"
+        if "spotify" in low:
+            return "Spotify"
+        if "chrome" in low:
+            return "Google Chrome"
+        if "edge" in low:
+            return "Microsoft Edge"
+        if "vlc" in low:
+            return "VLC Media Player"
+        if "video.ui" in low:
+            return "Movies & TV"
+        if "firefox" in low:
+            return "Firefox"
+        return app_id.split("!")[-1] if "!" in app_id else app_id
+
+    def get_session_info(self) -> dict | None:
+        if not os.path.exists(self._script_path):
+            return None
+        try:
+            cmd = ["powershell", "-ExecutionPolicy", "Bypass", "-File", self._script_path, "-Action", "info"]
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=2.5)
+            if res.returncode == 0 and res.stdout.strip():
+                data = json.loads(res.stdout.strip())
+                if data.get("has_session"):
+                    data["friendly_app"] = self._friendly_app_name(data.get("app", ""))
+                    return data
+        except Exception:
+            pass
+        return None
+
+    def execute_action(self, action: str) -> tuple[bool, str]:
+        if not os.path.exists(self._script_path):
+            return False, "SMTC script missing"
+        try:
+            cmd = ["powershell", "-ExecutionPolicy", "Bypass", "-File", self._script_path, "-Action", action]
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=2.5)
+            if res.returncode == 0 and res.stdout.strip():
+                data = json.loads(res.stdout.strip())
+                if data.get("has_session") and data.get("success"):
+                    app = self._friendly_app_name(data.get("app", ""))
+                    status = data.get("status", "")
+                    return True, f"{action}d in {app} (Status: {status})"
+        except Exception as e:
+            return False, str(e)
+        return False, "SMTC execution failed"
+
+
+# ============================================================================
+# C++ OOP ARCHITECTURE: MEDIA ENGINE FACADE
+# ============================================================================
 
 class MediaEngine:
     VK_MAP = {
@@ -31,6 +145,10 @@ class MediaEngine:
         "back": 0xB1,
         "stop": 0xB2,         # VK_MEDIA_STOP
     }
+
+    def __init__(self):
+        self._audio_probe: IAudioStreamProbe = WasapiAudioProbe()
+        self._smtc_controller: ISMTCSessionController = WindowsSMTCController()
 
     def clean_query(self, query: str) -> str:
         """Strip filler commands and platform references, leaving clean song or artist name."""
@@ -48,6 +166,46 @@ class MediaEngine:
         # Strip leftover punctuation/quotes
         q = q.strip(' "\'').strip()
         return q or query.strip()
+
+    def get_active_playback(self) -> dict | None:
+        """
+        Intelligently identifies active media playback across the entire system:
+        Queries Windows SMTC session manager and cross-references with WASAPI live audio meters.
+        """
+        smtc_info = self._smtc_controller.get_session_info()
+        streams = self._audio_probe.probe_streams()
+        streaming_procs = [s for s in streams if s["is_streaming"]]
+
+        if smtc_info:
+            is_playing = smtc_info.get("status") == "Playing"
+            max_peak = max([s["peak"] for s in streaming_procs], default=0.0)
+            return {
+                "has_playback": True,
+                "app": smtc_info.get("friendly_app", "Media Player"),
+                "raw_app": smtc_info.get("app", ""),
+                "title": smtc_info.get("title", ""),
+                "artist": smtc_info.get("artist", ""),
+                "status": smtc_info.get("status", "Unknown"),
+                "is_streaming_audio": bool(streaming_procs),
+                "peak_audio": max_peak
+            }
+
+        if streaming_procs:
+            top_stream = max(streaming_procs, key=lambda s: s["peak"])
+            p_name = top_stream["name"]
+            friendly = p_name.replace(".exe", "")
+            return {
+                "has_playback": True,
+                "app": friendly,
+                "raw_app": p_name,
+                "title": "",
+                "artist": "",
+                "status": "Playing",
+                "is_streaming_audio": True,
+                "peak_audio": top_stream["peak"]
+            }
+
+        return None
 
     def send_media_key(self, command: str) -> bool:
         """Send virtual Windows hardware media key via user32."""
@@ -79,7 +237,7 @@ class MediaEngine:
             try:
                 from jarvis.engines.file_engine import file_engine
                 active_folder = file_engine.get_active_folder()
-                
+
                 # Direct check inside active focused folder
                 if active_folder and os.path.isdir(active_folder):
                     for entry in os.scandir(active_folder):
@@ -141,13 +299,13 @@ class MediaEngine:
         """
         encoded = urllib.parse.quote(query)
         try:
-            # 1. Launch installed Spotify desktop app via Windows AppsFolder & search URI
+            # Launch installed Spotify desktop app via Windows AppsFolder & search URI
             subprocess.Popen(["explorer.exe", r"shell:AppsFolder\SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"])
             time.sleep(0.5)
             subprocess.Popen(["cmd", "/c", "start", "", f"spotify:search:{encoded}"], shell=True)
             time.sleep(1.2)
 
-            # 2. Trigger top track playback
+            # Trigger top track playback
             input_engine.press_key("enter")
             time.sleep(0.2)
             self.send_media_key("play")
@@ -176,7 +334,6 @@ class MediaEngine:
             ids = [x for x in re.findall(r'watch\?v=([a-zA-Z0-9_-]{11})', html) if len(x) == 11]
             if ids:
                 watch_url = f"https://www.youtube.com/watch?v={ids[0]}"
-                # Extract clean video title if possible
                 title_matches = re.findall(r'"title":\{"runs":\[\{"text":"(.*?)"\}\]', html)
                 if title_matches:
                     video_title = title_matches[0]
@@ -184,7 +341,6 @@ class MediaEngine:
             audit_logger.log("play_youtube_fast_resolve", PermissionLevel.READ, "WARNING", details=str(e))
 
         try:
-            # Launch watch URL directly in the user's browser
             subprocess.Popen(["cmd", "/c", "start", "", watch_url], shell=True)
             time.sleep(0.5)
             audit_logger.log("play_youtube", PermissionLevel.NORMAL_CONTROL, "SUCCESS", target=query, details=f"Playing {video_title} ({watch_url})")
@@ -195,10 +351,37 @@ class MediaEngine:
 
     def control(self, command: str) -> tuple[bool, str]:
         """
-        Controls ongoing media playback: pause, resume, next, previous, stop.
+        Cognitive Media Control:
+        1. Queries active media playback (SMTC + WASAPI).
+        2. Dispatches targeted WinRT transport commands (TryPauseAsync / TryPlayAsync).
+        3. Seamlessly falls back to virtual hardware media keys if SMTC is unavailable.
         """
         security_manager.check_permission("media_control", PermissionLevel.NORMAL_CONTROL, target=command)
         cmd = command.lower().strip()
+
+        # Step 1: Detect current active playback info
+        playback_info = self.get_active_playback()
+
+        # Step 2: Targeted control via SMTC if pausing or resuming
+        if cmd in ("pause", "stop"):
+            ok, note = self._smtc_controller.execute_action("pause")
+            if ok:
+                title = playback_info.get("title") if playback_info else ""
+                app = playback_info.get("app") if playback_info else "media player"
+                label = f"paused '{title}' in {app}" if title else f"paused playback in {app}"
+                audit_logger.log("media_control", PermissionLevel.NORMAL_CONTROL, "SUCCESS", target=cmd, details=label)
+                return True, label
+
+        elif cmd in ("play", "resume"):
+            ok, note = self._smtc_controller.execute_action("play")
+            if ok:
+                title = playback_info.get("title") if playback_info else ""
+                app = playback_info.get("app") if playback_info else "media player"
+                label = f"resumed '{title}' in {app}" if title else f"resumed playback in {app}"
+                audit_logger.log("media_control", PermissionLevel.NORMAL_CONTROL, "SUCCESS", target=cmd, details=label)
+                return True, label
+
+        # Step 3: Fallback to hardware virtual media key
         ok = self.send_media_key(cmd)
         if ok:
             action_labels = {
@@ -215,5 +398,6 @@ class MediaEngine:
             audit_logger.log("media_control", PermissionLevel.NORMAL_CONTROL, "SUCCESS", target=cmd)
             return True, label
         return False, f"Failed to execute media control: {cmd}"
+
 
 media_engine = MediaEngine()
