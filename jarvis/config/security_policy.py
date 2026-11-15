@@ -39,9 +39,16 @@ class SecurityManager:
         """Reset the emergency stop state."""
         self.emergency_stopped = False
 
-    def is_path_authorized(self, file_path: str) -> bool:
-        """Check if target path is within authorized boundaries."""
+    def is_path_authorized(self, file_path: str, level: PermissionLevel = PermissionLevel.READ) -> bool:
+        """
+        Check if target path is within authorized boundaries.
+        READ operations have full, unrestricted access to every file and folder across all laptop drives.
+        """
         try:
+            # Full unrestricted read access to every file/folder on the laptop
+            if level <= PermissionLevel.READ:
+                return True
+
             target = os.path.normpath(os.path.abspath(file_path)).lower()
             return any(target.startswith(auth) for auth in self.authorized_dirs)
         except Exception:
@@ -67,7 +74,7 @@ class SecurityManager:
 
         # Path protection for file targets
         if target and os.path.exists(target):
-            if not self.is_path_authorized(target):
+            if not self.is_path_authorized(target, level=required_level):
                 raise SecurityViolationError(
                     f"Path '{target}' is outside authorized sandboxed directories."
                 )

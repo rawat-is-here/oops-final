@@ -266,6 +266,14 @@ class LLMManager:
             "  {\"action\": \"edit_file\", \"filename\": \"<file_name_or_query>\", \"folder\": \"<optional_folder>\", \"instruction\": \"<what_to_change_or_add>\", \"target_block\": \"<optional_old_text>\", \"replacement_block\": \"<optional_new_text>\"},\n"
             "  {\"action\": \"open_file\", \"target\": \"<file_name_or_query>\", \"folder\": \"<optional_folder>\"},\n"
             "  {\"action\": \"open_file_in_editor\", \"target\": \"<code_or_text_file>\", \"folder\": \"<optional_folder>\"},\n"
+            "  {\"action\": \"list_directory\", \"folder\": \"desktop|documents|downloads|<folder_name>\"},\n"
+            "  {\"action\": \"get_recent_files\", \"n\": 10, \"extensions\": [\"<optional_ext>\"]},\n"
+            "  {\"action\": \"get_file_tree\", \"folder\": \"<folder_name_or_path>\", \"depth\": 2},\n"
+            "  {\"action\": \"get_file_metadata\", \"target\": \"<file_name_or_path>\"},\n"
+            "  {\"action\": \"copy_file\", \"target\": \"<source_file>\", \"destination\": \"<destination_folder>\"},\n"
+            "  {\"action\": \"move_file\", \"target\": \"<source_file>\", \"destination\": \"<destination_folder>\"},\n"
+            "  {\"action\": \"rename_file\", \"target\": \"<file_name>\", \"new_name\": \"<new_file_name>\"},\n"
+            "  {\"action\": \"delete_file\", \"target\": \"<file_name>\", \"permanent\": false},\n"
             "  {\"action\": \"find_and_summarize_latest\", \"query\": \"report\", \"ext\": \".pdf\"},\n"
             "  {\"action\": \"open_project_in_vscode\", \"target\": \"<project_name>\"},\n"
             "  {\"action\": \"find_project_files\", \"ext\": \".py\"},\n"
@@ -312,7 +320,10 @@ class LLMManager:
             "[]\n\n"
             "Example 7:\n"
             "Instruction: \"on the desktop, what are the txt file\"\n"
-            "[{\"action\": \"list_files_in_folder\", \"folder\": \"desktop\", \"ext\": \".txt\"}]\n\n"
+            "[{\"action\": \"list_directory\", \"folder\": \"desktop\"}]\n\n"
+            "Example 8:\n"
+            "Instruction: \"on one drive desktop there is a movies folder tell how many movies are there\" or \"how many movies are in the movies folder\"\n"
+            "[{\"action\": \"list_directory\", \"folder\": \"desktop/movies\"}]\n\n"
             "Example 8:\n"
             "Instruction: \"set an alarm for 1 PM\" or \"set alarm for 1:00 PM\"\n"
             "[{\"action\": \"set_alarm\", \"target\": \"1:00 PM\"}]\n\n"
@@ -391,7 +402,9 @@ class LLMManager:
                 "switch_app", "minimize_app", "maximize_app",
                 "browser_open_url", "browser_search", "browser_switch_tab", "browser_close_tab",
                 "search_folders", "open_folder", "search_files", "create_folder", "create_file",
-                "open_file_in_editor", "edit_file",
+                "open_file", "open_file_in_editor", "edit_file",
+                "list_directory", "get_recent_files", "get_file_tree", "get_file_metadata",
+                "copy_file", "move_file", "rename_file", "delete_file",
                 "find_and_summarize_latest", "open_project_in_vscode",
                 "find_project_files", "read_and_explain_file",
                 "list_active_windows", "get_running_tasks", "get_system_telemetry",

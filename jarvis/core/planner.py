@@ -139,6 +139,107 @@ class Planner:
                         clean_w = w.strip("'\"")
                         return [{"action": "open_file", "target": clean_w, "label": f"Open {clean_w}"}]
 
+        # Fast path for opening folders & drives
+        if any(w in t_low for w in ("open folder", "open directory", "launch folder", "explore folder", "open the folder", "open the directory", "open d drive", "open e drive", "open c drive", "open drive d", "open drive e", "open drive c")) or (
+            t_low.startswith("open ") and any(w in t_low for w in ("desktop", "documents", "downloads", "movies", "workspace", "scratch se", "d drive", "e drive", "c drive", "d:", "e:", "c:")) and not any(w in t_low for w in ("file", "image", "photo", "music", "song", "video", "code", "app", "browser", "chrome", "edge", "clock"))
+        ):
+            fld = t_low
+            for kw in ("open folder", "open directory", "launch folder", "explore folder", "open the folder", "open the directory", "open", "the", "please", "folder", "directory"):
+                fld = fld.replace(kw, "").strip()
+            if "movie" in t_low:
+                fld = "movies"
+            elif any(w in t_low for w in ("d drive", "drive d", "d:")):
+                fld = "D:\\"
+            elif any(w in t_low for w in ("e drive", "drive e", "e:")):
+                fld = "E:\\"
+            elif any(w in t_low for w in ("c drive", "drive c", "c:")):
+                fld = "C:\\"
+            elif "desktop" in t_low:
+                fld = "desktop"
+            return [{"action": "open_folder", "target": fld or "desktop", "label": f"Open folder {fld or 'desktop'}"}]
+
+        # ── NEW: File Navigation Fast Paths (OOP C++ hierarchy) ──────────────
+        # list_directory & folder queries (e.g. "on one drive desktop there is a movies folder tell how many movies are there")
+        if any(w in t_low for w in (
+            "list files in", "list directory", "show files in", "what files are in",
+            "show directory", "files in my", "files on my", "what's in", "what is in",
+            "how many movies", "how many files", "how many items", "how many videos", "how many songs",
+            "tell how many", "tell me how many", "count files", "count movies",
+            "what movies", "movies are there", "files are there", "movies folder",
+            "files on d", "files on e", "files on c", "what is on d", "what is on e", "what is on c",
+            "what's on d", "what's on e", "what's on c", "on d drive", "on e drive", "on c drive",
+            "list d drive", "list e drive", "list c drive", "show d drive", "show e drive"
+        )):
+            if "movie" in t_low:
+                folder = "desktop/movies" if ("desktop" in t_low or "onedrive" in t_low or "one drive" in t_low) else "movies"
+                return [{"action": "list_directory", "folder": folder, "label": "List movies in movies folder"}]
+
+            if any(w in t_low for w in ("d drive", "drive d", "on d", "in d", "d:")):
+                folder = "D:\\"
+            elif any(w in t_low for w in ("e drive", "drive e", "on e", "in e", "e:")):
+                folder = "E:\\"
+            elif any(w in t_low for w in ("c drive", "drive c", "on c", "in c", "c:")):
+                folder = "C:\\"
+            else:
+                folder = t_low
+                for kw in ("list files in", "list directory", "show files in", "what files are in",
+                           "show directory", "files in my", "files on my", "what's in", "what is in",
+                           "how many files in", "how many items in", "how many",
+                           "tell how many", "tell me how many", "count files in",
+                           "the", "please", "folder", "directory", "are there in", "are in"):
+                    folder = folder.replace(kw, "").strip()
+            return [{"action": "list_directory", "folder": folder or "desktop", "label": f"List files in {folder or 'desktop'}"}]
+
+        # get_recent_files
+        if any(w in t_low for w in ("recent files", "latest files", "recently modified", "recently created",
+                                     "last modified files", "newest files")):
+            return [{"action": "get_recent_files", "n": 10, "label": "Get 10 most recent files"}]
+
+        # get_file_tree
+        if any(w in t_low for w in ("folder tree", "file tree", "folder structure", "directory tree",
+                                     "show structure", "show tree")):
+            folder = t_low
+            for kw in ("folder tree", "file tree", "folder structure", "directory tree",
+                        "show structure", "show tree", "show", "the", "please", "of", "for"):
+                folder = folder.replace(kw, "").strip()
+            return [{"action": "get_file_tree", "folder": folder or "workspace", "depth": 2, "label": f"Show folder tree of {folder or 'workspace'}"}]
+
+        # get_file_metadata / file info
+        if any(w in t_low for w in ("file info", "file details", "file metadata", "metadata of", "details of",
+                                     "info about file", "properties of")):
+            tgt = t_low
+            for kw in ("file info", "file details", "file metadata", "metadata of", "details of",
+                        "info about file", "properties of", "the", "please"):
+                tgt = tgt.replace(kw, "").strip()
+            return [{"action": "get_file_metadata", "target": tgt, "label": f"File metadata for {tgt}"}]
+
+        # copy_file
+        if any(w in t_low for w in ("copy file", "copy the file", "duplicate file")):
+            tgt = t_low
+            for kw in ("copy file", "copy the file", "duplicate file", "please"):
+                tgt = tgt.replace(kw, "").strip()
+            return [{"action": "copy_file", "target": tgt, "label": f"Copy file {tgt}"}]
+
+        # move_file / rename_file
+        if any(w in t_low for w in ("move file", "move the file")):
+            tgt = t_low
+            for kw in ("move file", "move the file", "please"):
+                tgt = tgt.replace(kw, "").strip()
+            return [{"action": "move_file", "target": tgt, "label": f"Move file {tgt}"}]
+
+        if any(w in t_low for w in ("rename file", "rename the file")):
+            tgt = t_low
+            for kw in ("rename file", "rename the file", "please", "to"):
+                tgt = tgt.replace(kw, "").strip()
+            return [{"action": "rename_file", "target": tgt, "label": f"Rename file {tgt}"}]
+
+        # delete_file
+        if any(w in t_low for w in ("delete file", "remove file", "delete the file", "trash the file")):
+            tgt = t_low
+            for kw in ("delete file", "remove file", "delete the file", "trash the file", "please"):
+                tgt = tgt.replace(kw, "").strip()
+            return [{"action": "delete_file", "target": tgt, "label": f"Delete file {tgt}"}]
+
         # =============================================================
         # PRIMARY COGNITIVE REASONING LAYER: LLM ALWAYS DECIDES
         # =============================================================

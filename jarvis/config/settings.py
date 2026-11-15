@@ -32,15 +32,25 @@ EMERGENCY_STOP_KEY = "<ctrl>+<alt>+s"
 # HUD Auto-Vanish / Inactivity Timeout (Seconds of inactivity before HUD vanishes to background)
 HUD_INACTIVITY_TIMEOUT_SECONDS = 120.0  # 2 minutes
 
-# Authorized Directories Whitelist (Read/Write sandbox boundaries)
-AUTHORIZED_DIRECTORIES = [
-    str(Path.home() / "Documents"),
-    str(Path.home() / "Downloads"),
-    str(Path.home() / "Desktop"),
-    str(Path.home() / "OneDrive" / "Desktop"),
-    str(Path.home() / "OneDrive" / "Documents"),
+# Primary User Directories (OneDrive prioritized if active)
+ONEDRIVE_DIR = Path.home() / "OneDrive"
+DESKTOP_DIR = (ONEDRIVE_DIR / "Desktop") if (ONEDRIVE_DIR / "Desktop").exists() else (Path.home() / "Desktop")
+DOCUMENTS_DIR = (ONEDRIVE_DIR / "Documents") if (ONEDRIVE_DIR / "Documents").exists() else (Path.home() / "Documents")
+DOWNLOADS_DIR = Path.home() / "Downloads"
+
+# System Drives on Laptop (e.g. C:\, D:\, E:\)
+import string
+SYSTEM_DRIVES = [f"{d}:\\" for d in string.ascii_uppercase if os.path.exists(f"{d}:\\")]
+
+# Authorized Directories Whitelist (Read/Write sandbox boundaries across all laptop drives)
+AUTHORIZED_DIRECTORIES = list(dict.fromkeys([
+    str(DESKTOP_DIR),
+    str(DOCUMENTS_DIR),
+    str(DOWNLOADS_DIR),
     str(WORKSPACE_DIR),
-]
+    str(Path.home() / "Desktop"),
+    str(Path.home() / "Documents"),
+] + SYSTEM_DRIVES))
 
 # Protected Processes that cannot be closed by JARVIS in automated cleanups
 PROTECTED_PROCESSES = [

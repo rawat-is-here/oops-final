@@ -341,14 +341,18 @@ class Brain:
         elif action == "list_files_in_folder":
             fld = step.get("folder", "desktop")
             ext = step.get("ext", "")
-            matches = file_engine.list_folder_files(folder=fld, extension=ext)
+            resolved_path = file_engine.resolve_folder_path(str(fld))
+            matches = file_engine.list_folder_files(folder=resolved_path, extension=ext)
+            folder_title = os.path.basename(resolved_path) or str(fld)
             if matches:
-                names = [m["filename"] for m in matches[:6]]
-                fnames_str = ", ".join(names)
-                more = f" and {len(matches) - 6} more" if len(matches) > 6 else ""
-                note = f"found {len(matches)} {ext or ''} files on {fld}: {fnames_str}{more}"
+                names = [m["filename"] for m in matches]
+                item_label = "movie(s)" if "movie" in folder_title.lower() else f"{ext or ''} file(s)"
+                fnames_str = ", ".join(names[:8])
+                more = f" and {len(matches) - 8} more" if len(matches) > 8 else ""
+                note = f"There are {len(matches)} {item_label} in '{folder_title}': {fnames_str}{more}, sir."
+                memory_manager.record_activity("folder_access", folder_title, resolved_path)
                 return True, note
-            return True, f"no {ext or ''} files found on {fld}"
+            return True, f"No {ext or ''} files found in '{folder_title}', sir."
 
         elif action == "close_unnecessary_apps":
             keep = step.get("keep", ["chrome", "code"])
@@ -581,13 +585,7 @@ class Brain:
         elif action == "create_folder":
             folder_name = step.get("folder_name", "New Folder")
             parent_key = step.get("parent", "documents")
-            if parent_key == "documents":
-                parent_dir = str(Path.home() / "Documents")
-            elif parent_key == "desktop":
-                parent_dir = str(Path.home() / "Desktop")
-            else:
-                from jarvis.config.settings import WORKSPACE_DIR
-                parent_dir = str(WORKSPACE_DIR)
+            parent_dir = file_engine.resolve_folder_path(str(parent_key))
 
             target_path = file_engine.create_directory(folder_name, parent_dir)
             verified = verifier.verify_directory_created(target_path)
@@ -681,6 +679,136 @@ class Brain:
                 append_text=append_txt,
                 instruction=instr
             )
+            return ok, note
+
+        # ── NEW: OOP File Navigation Actions (C++ hierarchy) ─────────────────
+        elif action == "list_directory":
+            folder = step.get("folder") or step.get("target") or "desktop"
+            result = file_engine.list_directory(str(folder))
+            if result.get("error"):
+                return False, result["error"]
+            files = result.get("files", [])
+            folders = result.get("folders", [])
+            total = result.get("total", 0)
+            path = result.get("path", folder)
+            folder_title = os.path.basename(path) or str(folder)
+            if total == 0:
+                return True, f"The folder '{folder_title}' appears to be empty, sir."
+            parts = []
+            if files:
+                fnames = [f['name'] for f in files]
+                item_label = "movie(s)" if "movie" in folder_title.lower() else "file(s)"
+                parts.append(f"{len(files)} {item_label}: {', '.join(fnames[:8])}")
+            if folders:
+                parts.append(f"{len(folders)} sub-folder(s): {', '.join(f['name'] for f in folders[:5])}")
+            note = f"In '{folder_title}' — " + "; ".join(parts)
+            if total > 13:
+                note += f" (and more, {total} total)"
+            memory_manager.record_activity("folder_access", folder_title, path)
+            return True, note
+
+        elif action == "get_recent_files":
+            n = int(step.get("n", 10))
+            exts = step.get("extensions") or step.get("ext")
+            if exts and isinstance(exts, str):
+                exts = [exts]
+            results = file_engine.get_recent_files(n=n, extensions=exts)
+            if not results:
+                return False, "No recent files found across authorized directories."
+            names = ", ".join(r["filename"] for r in results[:8])
+            return True, f"Your {len(results)} most recent files: {names}, sir."
+
+        elif action == "get_file_tree":
+            folder = step.get("folder") or step.get("target") or "workspace"
+            depth = int(step.get("depth", 2))
+            tree = file_engine.get_file_tree(str(folder), depth=depth)
+            def _fmt(node, indent=0):
+                s = "  " * indent + ("📁 " if node.get("children") else "📄 ") + node["name"] + "\n"
+                for child in node.get("children", []):
+                    s += _fmt(child, indent + 1)
+                return s
+            tree_str = _fmt(tree).strip()
+            return True, f"Folder structure for '{tree['name']}':\n{tree_str}"
+
+        elif action == "get_file_metadata":
+            tgt = step.get("target") or step.get("filename") or ""
+            # Try to find the file first
+            if not os.path.exists(str(tgt)):
+                matches = file_engine.search_files(query=str(tgt), limit=1)
+                tgt = matches[0]["path"] if matches else tgt
+            meta = file_engine.get_file_metadata(str(tgt))
+            if meta.get("error"):
+                return False, meta["error"]
+            fname = meta.get("filename", os.path.basename(str(tgt)))
+            size_kb = meta.get("size_kb", 0)
+            mtime = meta.get("mtime_formatted", "unknown")
+            ctime = meta.get("ctime_formatted", "unknown")
+            ext = meta.get("ext", "unknown")
+            return True, (f"'{fname}': type={ext}, size={size_kb} KB, "
+                          f"created={ctime}, last modified={mtime}, sir.")
+
+        elif action == "copy_file":
+            tgt = step.get("target") or step.get("filename") or ""
+            dst = step.get("destination") or step.get("dst") or ""
+            if not tgt:
+                return False, "No source file specified for copy."
+            if not os.path.isfile(str(tgt)):
+                matches = file_engine.search_files(query=str(tgt), limit=1)
+                if matches:
+                    tgt = matches[0]["path"]
+                else:
+                    return False, f"Could not find file '{tgt}' to copy."
+            if not dst:
+                dst = str(Path.home() / "Downloads")
+            if not os.path.isabs(str(dst)):
+                dst = file_engine.resolve_folder_path(str(dst))
+            ok, note = file_engine.copy_file(str(tgt), str(dst))
+            return ok, note
+
+        elif action == "move_file":
+            tgt = step.get("target") or step.get("filename") or ""
+            dst = step.get("destination") or step.get("dst") or ""
+            if not tgt:
+                return False, "No source file specified for move."
+            if not os.path.isfile(str(tgt)):
+                matches = file_engine.search_files(query=str(tgt), limit=1)
+                if matches:
+                    tgt = matches[0]["path"]
+                else:
+                    return False, f"Could not find file '{tgt}' to move."
+            if not dst:
+                return False, "Please specify a destination folder to move the file to."
+            if not os.path.isabs(str(dst)):
+                dst = file_engine.resolve_folder_path(str(dst))
+            ok, note = file_engine.move_file(str(tgt), str(dst))
+            return ok, note
+
+        elif action == "rename_file":
+            tgt = step.get("target") or step.get("filename") or ""
+            new_name = step.get("new_name") or step.get("name") or ""
+            if not tgt or not new_name:
+                return False, "Please specify both the file to rename and the new name."
+            if not os.path.isfile(str(tgt)):
+                matches = file_engine.search_files(query=str(tgt), limit=1)
+                if matches:
+                    tgt = matches[0]["path"]
+                else:
+                    return False, f"Could not find file '{tgt}' to rename."
+            ok, note = file_engine.rename_file(str(tgt), str(new_name))
+            return ok, note
+
+        elif action == "delete_file":
+            tgt = step.get("target") or step.get("filename") or ""
+            permanent = bool(step.get("permanent", False))
+            if not tgt:
+                return False, "No file specified for deletion."
+            if not os.path.isfile(str(tgt)):
+                matches = file_engine.search_files(query=str(tgt), limit=1)
+                if matches:
+                    tgt = matches[0]["path"]
+                else:
+                    return False, f"Could not find file '{tgt}' to delete."
+            ok, note = file_engine.delete_file(str(tgt), permanent=permanent)
             return ok, note
 
         # Alarm, Timer & Clock Actions
@@ -833,6 +961,19 @@ class Brain:
                 return f"{note.capitalize()}, sir."
             if action == "open_folder" and ok:
                 return f"{note.capitalize()}, sir."
+            # ── OOP File Navigation Responses ─────────────────────────────────
+            if action == "list_directory" and ok:
+                return note.strip()
+            if action == "get_recent_files" and ok:
+                return note.strip()
+            if action == "get_file_tree" and ok:
+                return note.strip()
+            if action == "get_file_metadata" and ok:
+                return note.strip()
+            if action in ("copy_file", "move_file", "rename_file", "delete_file") and ok:
+                return note.strip()
+            if action in ("copy_file", "move_file", "rename_file", "delete_file") and not ok:
+                return f"I could not complete that file operation, sir. {note}"
             if action == "self_solve_task":
                 if ok:
                     clean_note = note.strip()
