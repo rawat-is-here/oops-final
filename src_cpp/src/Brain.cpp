@@ -59,12 +59,20 @@ std::vector<PlanStep> Brain::planLocal(const std::string& userInstruction) {
 
     try {
         // 1. Audio Control
-        if (text == "mute" || text == "mute volume" || text == "mute sound") {
+        if (text == "mute" || text == "mute volume" || text == "mute sound" || text == "mute karo" || text == "awaz band" || text == "awaz band karo") {
             plan.push_back({ "audio_mute", "", "", "", "", "", "", 0, false, "Mute master volume" });
             return plan;
         }
-        if (text == "unmute" || text == "unmute volume" || text == "unmute sound") {
+        if (text == "unmute" || text == "unmute volume" || text == "unmute sound" || text == "unmute karo" || text == "awaz chalu" || text == "awaz chalu karo") {
             plan.push_back({ "audio_unmute", "", "", "", "", "", "", 0, false, "Unmute master volume" });
+            return plan;
+        }
+        if (text == "volume badhao" || text == "awaz badhao") {
+            plan.push_back({ "audio_set_volume", "", "", "", "", "", "", 75, false, "Set volume to 75%" });
+            return plan;
+        }
+        if (text == "volume kam karo" || text == "awaz kam karo" || text == "volume kam" || text == "awaz kam") {
+            plan.push_back({ "audio_set_volume", "", "", "", "", "", "", 30, false, "Set volume to 30%" });
             return plan;
         }
         std::smatch m;
@@ -75,14 +83,15 @@ std::vector<PlanStep> Brain::planLocal(const std::string& userInstruction) {
         }
 
         // 2. Open / Play Specific Files (docx, xlsx, pptx, wav, mp4, etc.)
-        if (std::regex_search(text, m, std::regex(R"((?:open|launch|run|play)\s+.*?\b([a-zA-Z0-9_ -]+\.(?:docx?|xlsx?|pptx?|pdf|txt|csv|mp4|mkv|avi|mov|mp3|wav|flac|py|json|png|jpg))\b)"))) {
+        if (std::regex_search(text, m, std::regex(R"((?:open|launch|run|play|kholo)\s+.*?\b([a-zA-Z0-9_ -]+\.(?:docx?|xlsx?|pptx?|pdf|txt|csv|mp4|mkv|avi|mov|mp3|wav|flac|py|json|png|jpg))\b)"))) {
             std::string fname = trim(m[1].str());
             plan.push_back({ "open_file", fname, "", "", "", "", "", 0, false, "Open file " + fname });
             return plan;
         }
 
-        // 3. Open Folder: "open folder demo days", "open directory X"
-        if (std::regex_search(text, m, std::regex(R"((?:open|launch)\s+(?:a\s+)?(?:folder|directory)(?:\s+named|\s+called|\s+name)?\s+(.+))"))) {
+        // 3. Open Folder: "open folder demo days", "open directory X", "X folder kholo"
+        if (std::regex_search(text, m, std::regex(R"((?:open|launch|kholo)\s+(?:a\s+)?(?:folder|directory)(?:\s+named|\s+called|\s+name)?\s+(.+))")) ||
+            std::regex_search(text, m, std::regex(R"((.+?)\s+folder\s+(?:kholo|open\s+karo))"))) {
             if (text.find("file") == std::string::npos) {
                 std::string folderName = trim(m[1].str());
                 plan.push_back({ "open_folder", folderName, "", "", "", "", "", 0, false, "Open folder " + folderName });
@@ -90,19 +99,22 @@ std::vector<PlanStep> Brain::planLocal(const std::string& userInstruction) {
             }
         }
 
-        // 4. Media Playback (Spotify / YouTube)
-        if (std::regex_search(text, m, std::regex(R"((?:play|listen\s+to)\s+(?:song\s+|music\s+|track\s+)?(.+))"))) {
+        // 4. Media Playback (Spotify / YouTube / Hinglish)
+        if (std::regex_search(text, m, std::regex(R"((?:(?:on\s+(?:youtube|spotify)\s+)?(?:play|listen\s+to|gaana\s+chalao|gaana\s+sunao|song\s+chalao|sunao))\s+(?:song\s+|music\s+|track\s+|ka\s+)?(.+))")) ||
+            std::regex_search(text, m, std::regex(R"((.+?)\s+(?:gaana\s+chalao|play\s+karo|sunao))"))) {
             std::string target = trim(m[1].str());
-            if (target.find("spotify") != std::string::npos) {
+            bool isSpotify = (text.find("spotify") != std::string::npos);
+            bool isYoutube = (text.find("youtube") != std::string::npos);
+            if (isSpotify) {
                 size_t p = target.find("spotify");
-                target.erase(p, 7);
+                if (p != std::string::npos) target.erase(p, 7);
                 target = trim(target);
                 plan.push_back({ "play_media", target, "spotify", "", "", "", "", 0, false, "Play " + target + " on Spotify" });
                 return plan;
             }
-            if (target.find("youtube") != std::string::npos) {
+            if (isYoutube) {
                 size_t p = target.find("youtube");
-                target.erase(p, 7);
+                if (p != std::string::npos) target.erase(p, 7);
                 target = trim(target);
                 plan.push_back({ "play_media", target, "youtube", "", "", "", "", 0, false, "Play " + target + " on YouTube" });
                 return plan;
@@ -118,10 +130,27 @@ std::vector<PlanStep> Brain::planLocal(const std::string& userInstruction) {
             return plan;
         }
 
-        // 6. Generic App Launcher
-        if (std::regex_search(text, m, std::regex(R"((?:open|launch|start)\s+([a-zA-Z0-9_ -]+))"))) {
+        // 6. Generic App Launcher & Hinglish ('kholo', 'open karo')
+        if (std::regex_search(text, m, std::regex(R"((?:open|launch|start|kholo)\s+([a-zA-Z0-9_ -]+))")) ||
+            std::regex_search(text, m, std::regex(R"(([a-zA-Z0-9_ -]+)\s+(?:kholo|open\s+karo))"))) {
             std::string app = trim(m[1].str());
             plan.push_back({ "open_app", app, "", "", "", "", "", 0, false, "Launch " + app });
+            return plan;
+        }
+
+        // 7. Lock Workstation / Session
+        if (text == "lock pc" || text == "lock my pc" || text == "lock laptop" || text == "lock screen" || text == "lock workstation" || text == "pc lock karo" || text == "laptop lock karo" || text == "lock karo") {
+            plan.push_back({ "lock_workstation", "", "", "", "", "", "", 0, false, "Lock workstation" });
+            return plan;
+        }
+
+        // 8. Dark / Light Mode Setting
+        if (text == "turn on dark mode" || text == "enable dark mode" || text == "dark mode on" || text == "dark mode chalu karo" || text == "dark theme") {
+            plan.push_back({ "system_setting_toggle", "dark_mode_on", "", "", "", "", "", 0, false, "Enable Dark Mode" });
+            return plan;
+        }
+        if (text == "turn off dark mode" || text == "enable light mode" || text == "light mode" || text == "light mode chalu karo") {
+            plan.push_back({ "system_setting_toggle", "dark_mode_off", "", "", "", "", "", 0, false, "Enable Light Mode" });
             return plan;
         }
     } catch (...) {
@@ -142,7 +171,7 @@ std::string Brain::queryLlm(const std::string& prompt, const std::string& system
     payload["max_tokens"] = 300;
 
     std::string sys = systemPrompt.empty() ?
-        "You are R-CHER (Reliable Companion Handling Everyday Requests). Witty, sophisticated, warm, helpful, and concise. Respond in 1-2 sharp sentences." :
+        "You are R-CHER (Reliable Companion Handling Everyday Requests). Witty, sophisticated, warm, helpful, and concise. You fluently understand and respond in English and Hinglish (Hindi written in Roman script). Respond in 1-2 sharp sentences." :
         systemPrompt;
 
     payload["messages"] = nlohmann::json::array({
@@ -219,6 +248,33 @@ std::string Brain::executePlan(const std::vector<PlanStep>& plan) {
             std::wstring wtarget(step.target.begin(), step.target.end());
             Jarvis::OsEngine::getInstance().launchApp(wtarget.c_str());
             lastReply = "Launching " + step.target + ", sir.";
+        } else if (step.action == "lock_workstation" || step.action == "lock_pc") {
+            ::LockWorkStation();
+            lastReply = "Workstation locked, sir.";
+        } else if (step.action == "system_setting_toggle") {
+            if (step.target == "dark_mode_on" || step.target == "dark_mode") {
+                HKEY hKey;
+                if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", 0, KEY_SET_VALUE, &hKey) == ERROR_SUCCESS) {
+                    DWORD val = 0; // 0 = dark mode
+                    RegSetValueExW(hKey, L"AppsUseLightTheme", 0, REG_DWORD, (const BYTE*)&val, sizeof(val));
+                    RegSetValueExW(hKey, L"SystemUsesLightTheme", 0, REG_DWORD, (const BYTE*)&val, sizeof(val));
+                    RegCloseKey(hKey);
+                    lastReply = "Dark mode enabled, sir.";
+                } else {
+                    lastReply = "Could not adjust theme registry settings, sir.";
+                }
+            } else if (step.target == "dark_mode_off" || step.target == "light_mode") {
+                HKEY hKey;
+                if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", 0, KEY_SET_VALUE, &hKey) == ERROR_SUCCESS) {
+                    DWORD val = 1; // 1 = light mode
+                    RegSetValueExW(hKey, L"AppsUseLightTheme", 0, REG_DWORD, (const BYTE*)&val, sizeof(val));
+                    RegSetValueExW(hKey, L"SystemUsesLightTheme", 0, REG_DWORD, (const BYTE*)&val, sizeof(val));
+                    RegCloseKey(hKey);
+                    lastReply = "Light mode enabled, sir.";
+                } else {
+                    lastReply = "Could not adjust theme registry settings, sir.";
+                }
+            }
         }
     }
 

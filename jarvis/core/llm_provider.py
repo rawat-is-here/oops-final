@@ -296,7 +296,16 @@ class LLMManager:
             "  {\"action\": \"self_write_code\", \"path\": \"extensions/<name>.py\", \"code\": \"<python_code>\"},\n"
             "  {\"action\": \"self_edit_code\", \"path\": \"<relative_path>\", \"target_block\": \"<old>\", \"replacement_block\": \"<new>\"},\n"
             "  {\"action\": \"self_run_script\", \"path\": \"extensions/<name>.py\"},\n"
-            "  {\"action\": \"self_solve_task\", \"task\": \"<complex_unhandled_task_description>\"}\n"
+            "  {\"action\": \"self_solve_task\", \"task\": \"<complex_unhandled_task_description>\"},\n"
+            "  {\"action\": \"system_setting_toggle\", \"setting\": \"dark_mode|wifi|bluetooth|dns\", \"state\": true},\n"
+            "  {\"action\": \"system_admin_command\", \"command\": \"<safe_powershell_or_cmd>\", \"timeout\": 15},\n"
+            "  {\"action\": \"lock_workstation\"},\n"
+            "  {\"action\": \"sleep_system\"},\n"
+            "  {\"action\": \"manage_service\", \"service\": \"<service_name>\", \"operation\": \"start|stop|restart|status\"},\n"
+            "  {\"action\": \"set_power_plan\", \"plan\": \"balanced|high_performance|power_saver\"},\n"
+            "  {\"action\": \"flush_dns\"},\n"
+            "  {\"action\": \"check_wifi_status\"},\n"
+            "  {\"action\": \"test_internet\"}\n"
             "]\n\n"
             "Example 1:\n"
             "Instruction: \"open whatsapp and write Hi to Tejas\"\n"
@@ -385,7 +394,46 @@ class LLMManager:
             "Example 19:\n"
             "Instruction: \"open that file\" or \"open that pdf file then\" or \"open it\"\n"
             "[{\"action\": \"open_file\", \"target\": \"that file\"}]\n\n"
-            "CRITICAL: Always output a valid JSON array for the current instruction, even when prior conversation turns are shown for context. Do NOT generate conversational sentences.\n"
+            "Example 20 (Hinglish Media):\n"
+            "Instruction: \"spotify pe arijit singh ka gaana chalao\" or \"gaana sunao\"\n"
+            "[{\"action\": \"play_media\", \"target\": \"Arijit Singh\", \"platform\": \"spotify\"}]\n\n"
+            "Example 21 (Hinglish Volume):\n"
+            "Instruction: \"volume thoda kam karo\" or \"awaz kam karo\"\n"
+            "[{\"action\": \"audio_set_volume\", \"target\": 30}]\n\n"
+            "Example 22 (Hinglish Mute):\n"
+            "Instruction: \"mute karo\" or \"awaz band karo\"\n"
+            "[{\"action\": \"audio_mute\"}]\n\n"
+            "Example 23 (Hinglish Window/App Control):\n"
+            "Instruction: \"ye window band karo\" or \"app band karo\"\n"
+            "[{\"action\": \"close_app\", \"target\": \"current\"}]\n\n"
+            "Example 24 (Hinglish Folder Navigation):\n"
+            "Instruction: \"scratch se folder kholo\" or \"downloads folder open karo\"\n"
+            "[{\"action\": \"open_folder\", \"target\": \"scratch se\"}]\n\n"
+            "Example 25 (Hinglish Chit-Chat):\n"
+            "Instruction: \"kya chal raha hai\" or \"tum kaise ho\"\n"
+            "[]\n\n"
+            "Example 26 (System Theme & Personalization):\n"
+            "Instruction: \"turn on dark mode\" or \"dark theme enable karo\" or \"enable dark mode\"\n"
+            "[{\"action\": \"system_setting_toggle\", \"setting\": \"dark_mode\", \"state\": true}]\n\n"
+            "Example 27 (System Theme Off):\n"
+            "Instruction: \"turn off dark mode\" or \"switch to light mode\" or \"light mode lagao\"\n"
+            "[{\"action\": \"system_setting_toggle\", \"setting\": \"dark_mode\", \"state\": false}]\n\n"
+            "Example 28 (Lock Workstation):\n"
+            "Instruction: \"lock my pc\" or \"lock the laptop\" or \"laptop lock kardo\" or \"lock workstation\"\n"
+            "[{\"action\": \"lock_workstation\"}]\n\n"
+            "Example 29 (Sleep System):\n"
+            "Instruction: \"put laptop to sleep\" or \"sleep the pc\" or \"laptop ko sleep karo\"\n"
+            "[{\"action\": \"sleep_system\"}]\n\n"
+            "Example 30 (Network Administration & Wi-Fi):\n"
+            "Instruction: \"turn off wifi\" or \"wifi band karo\" or \"disable wifi\"\n"
+            "[{\"action\": \"system_setting_toggle\", \"setting\": \"wifi\", \"state\": false}]\n\n"
+            "Example 31 (DNS Flush & Connectivity):\n"
+            "Instruction: \"flush dns\" or \"flush dns cache\" or \"clear dns\"\n"
+            "[{\"action\": \"flush_dns\"}]\n\n"
+            "Example 32 (Power Scheme):\n"
+            "Instruction: \"set power plan to high performance\" or \"battery saver mode\"\n"
+            "[{\"action\": \"set_power_plan\", \"plan\": \"high_performance\"}]\n\n"
+            "CRITICAL: Fully support English, English-India, and Hinglish (Hindi spoken in Roman English alphabet). Always output a valid JSON array for the current instruction, even when prior conversation turns are shown for context. Do NOT generate conversational sentences.\n"
         )
 
         try:
@@ -433,7 +481,11 @@ class LLMManager:
                 "list_active_windows", "get_running_tasks", "get_system_telemetry", "get_battery_status",
                 "get_weather", "list_files_in_folder",
                 "save_preference", "list_preferences",
-                "self_write_code", "self_edit_code", "self_run_script", "self_solve_task"
+                "self_write_code", "self_edit_code", "self_run_script", "self_solve_task",
+                "system_setting_toggle", "system_admin_command",
+                "lock_workstation", "lock_pc", "sleep_system", "sleep_pc",
+                "manage_service", "set_power_plan", "flush_dns",
+                "check_wifi_status", "test_internet"
             }
 
             validated = []

@@ -18,6 +18,7 @@ from jarvis.engines.input_engine import input_engine
 from jarvis.engines.file_engine import file_engine
 from jarvis.engines.media_engine import media_engine
 from jarvis.engines.comm_engine import comm_engine
+from jarvis.engines.system_admin_engine import system_admin_engine
 from jarvis.memory.memory_manager import memory_manager
 from jarvis.core.workflow_orchestrator import workflow_orchestrator
 from jarvis.core.llm_provider import llm_manager
@@ -41,6 +42,37 @@ class Brain:
                 l(processing, status)
             except Exception:
                 pass
+
+    def get_computer_user_name(self) -> str:
+        """Reads the computer user's display or full name from Windows."""
+        try:
+            import os
+            import ctypes
+            try:
+                GetUserNameEx = ctypes.windll.secur32.GetUserNameExW
+                NameDisplay = 3
+                size = ctypes.pointer(ctypes.c_ulong(0))
+                GetUserNameEx(NameDisplay, None, size)
+                name_buffer = ctypes.create_unicode_buffer(size.contents.value)
+                if GetUserNameEx(NameDisplay, name_buffer, size):
+                    val = name_buffer.value.strip()
+                    if val:
+                        return val
+            except Exception:
+                pass
+            return (os.getenv("USERNAME") or os.getenv("USER") or "").strip()
+        except Exception:
+            return ""
+
+    def generate_wake_status_greeting(self) -> str:
+        """
+        Synthesizes a wake-up greeting addressing the user by their Windows account name:
+        'Welcome back <user> sir.'
+        """
+        user_name = self.get_computer_user_name()
+        if not user_name or user_name.lower() in ("sir", "user", "admin", "owner"):
+            return "Welcome back, sir."
+        return f"Welcome back, {user_name}, sir."
 
     def _generate_warm_greeting(self) -> str:
         """Generate a warm, intelligent, time-of-day contextual greeting like JARVIS."""
@@ -462,7 +494,11 @@ class Brain:
             res = browser_engine.download_file(str(dl_url), destination_folder=dest, custom_filename=custom_name)
             if res.get("success"):
                 fname = res.get("filename")
+                fpath = res.get("path")
                 size = res.get("size_str", "")
+                if fpath:
+                    file_engine.record_file_access(fpath, action="download")
+                    memory_manager.record_activity("file_download", fname, fpath)
                 return True, f"downloaded {fname} ({size}) successfully to your Downloads folder"
             return False, f"failed to download file: {res.get('error', 'unknown error')}"
 
@@ -500,14 +536,14 @@ class Brain:
         # File & Folder Intelligence Actions
         elif action == "open_folder":
             target = step.get("target") or step.get("folder") or ""
-            ok, note = file_engine.open_folder(str(target))
+            ok, note = file_engine.open_folder(str(target), min_confidence=0.50)
             if ok:
                 memory_manager.record_activity("folder_access", os.path.basename(str(target)), str(target))
             return ok, note
 
         elif action == "search_folders":
             query = str(target)
-            matches = file_engine.search_folders(query)
+            matches = file_engine.search_folders(query, min_confidence=0.50)
             if matches:
                 top_match = matches[0]
                 memory_manager.record_activity("folder_access", top_match['name'], top_match['path'])
@@ -518,11 +554,11 @@ class Brain:
                     note += f" (along with {count - 1} other candidate(s))"
                 return True, note
             else:
-                return False, f"No matching folder found for '{query}' (confidence score below 40%)."
+                return False, f"No matching folder found for '{query}' (confidence score below 50%)."
 
         elif action == "search_files":
             query = str(target)
-            matches = file_engine.search_files(query=query)
+            matches = file_engine.search_files(query=query, min_confidence=0.50)
             if matches:
                 top_match = matches[0]
                 count = len(matches)
@@ -532,7 +568,7 @@ class Brain:
                     note += f" (along with {count - 1} other candidate(s))"
                 return True, note
             else:
-                return False, f"No matching file found for '{query}' (confidence score below 40%)."
+                return False, f"No matching file found for '{query}' (confidence score below 50%)."
 
         # File Intelligence Actions
         elif action == "find_and_summarize_latest":
@@ -624,30 +660,18 @@ class Brain:
             filename = step.get("filename") or step.get("target") or ""
             folder_path = step.get("folder")
             if not folder_path or "<" in str(folder_path):
-                folder_path = file_engine.get_active_folder()
-                if not folder_path:
-                    last_fld = memory_manager.get_last_opened_folder()
-                    if last_fld:
-                        folder_path = last_fld["entity_path"]
-                    else:
-                        from jarvis.config.settings import WORKSPACE_DIR
-                        folder_path = str(WORKSPACE_DIR)
-            ok, note = file_engine.open_file(filename, folder_path=folder_path)
+                folder_path = None
+            ok, note = file_engine.open_file(filename, folder_path=folder_path, min_confidence=0.50)
             if ok:
-                memory_manager.record_activity("file_open", str(filename), str(folder_path))
+                memory_manager.record_activity("file_open", str(filename), str(folder_path or ""))
             return ok, note
 
         elif action == "open_file_in_editor":
             filename = step.get("filename") or step.get("target") or ""
             folder_path = step.get("folder")
             if not folder_path or "<" in str(folder_path):
-                last_fld = memory_manager.get_last_opened_folder()
-                if last_fld:
-                    folder_path = last_fld["entity_path"]
-                else:
-                    from jarvis.config.settings import WORKSPACE_DIR
-                    folder_path = str(WORKSPACE_DIR)
-            ok, note = file_engine.open_file_in_editor(filename, folder_path=folder_path)
+                folder_path = None
+            ok, note = file_engine.open_file_in_editor(filename, folder_path=folder_path, min_confidence=0.50)
             return ok, note
 
         elif action == "edit_file":
@@ -864,6 +888,59 @@ class Brain:
             task_desc = step.get("task") or step.get("target") or str(step)
             ok, out = self_evolution_engine.autonomously_solve_unhandled_task(task_desc)
             return ok, out
+
+        # ── System Administration & Sandboxed PowerShell Actions ─────────────
+        elif action == "system_setting_toggle":
+            setting = step.get("setting") or step.get("target") or ""
+            state = step.get("state")
+            if isinstance(state, str):
+                if state.lower() in ("true", "on", "enable", "enabled", "1"):
+                    state = True
+                elif state.lower() in ("false", "off", "disable", "disabled", "0"):
+                    state = False
+                else:
+                    state = None
+            ok, note = system_admin_engine.toggle_setting(str(setting), state)
+            return ok, note
+
+        elif action == "system_admin_command":
+            cmd = step.get("command") or step.get("target") or ""
+            timeout = int(step.get("timeout", 15))
+            ok, output = system_admin_engine.run_powershell(str(cmd), timeout_sec=timeout)
+            return ok, output
+
+        elif action in ("lock_workstation", "lock_pc"):
+            ok, note = system_admin_engine.lock_pc()
+            return ok, note
+
+        elif action in ("sleep_system", "sleep_pc"):
+            ok, note = system_admin_engine.sleep_pc()
+            return ok, note
+
+        elif action == "manage_service":
+            svc = step.get("service") or step.get("target") or ""
+            op = step.get("operation") or step.get("op") or "status"
+            ok, note = system_admin_engine.manage_service(str(svc), str(op))
+            return ok, note
+
+        elif action == "set_power_plan":
+            plan = step.get("plan") or step.get("target") or "balanced"
+            ok, note = system_admin_engine.set_power_plan(str(plan))
+            return ok, note
+
+        elif action == "flush_dns":
+            ok, note = system_admin_engine.toggle_setting("dns")
+            return ok, note
+
+        elif action == "check_wifi_status":
+            info = system_admin_engine.get_wifi_status()
+            if info.get("connected"):
+                return True, f"Wi-Fi is connected to '{info.get('ssid')}' with {info.get('signal') or 'good'} signal."
+            return True, f"Wi-Fi is currently {info.get('status', 'disconnected')}."
+
+        elif action == "test_internet":
+            ok, note = system_admin_engine.test_internet()
+            return ok, note
 
         return False, f"unsupported action: {action}"
 

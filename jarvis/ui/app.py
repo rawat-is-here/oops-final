@@ -1,14 +1,17 @@
 """
-JARVIS Futuristic HUD — Circular OOPs Aesthetic Interface (CustomTkinter)
+R-CHER Futuristic HUD — Circular OOPs Aesthetic Interface (CustomTkinter)
 Frameless Transparent Floating Window, Deep Obsidian & Neon Violet Design,
 Concentric Radar Rings, Asymmetric Violet Arc, Live Telemetry & Glassmorphic Cards.
 """
+import os
 import time
 import math
 import datetime
 import threading
 import queue
+import ctypes
 import psutil
+from PIL import Image, ImageTk
 import customtkinter as ctk
 import tkinter as tk
 from jarvis.config.settings import HUD_INACTIVITY_TIMEOUT_SECONDS
@@ -34,8 +37,36 @@ COLOR_TEXT_PURPLE = "#D8B4FE"
 COLOR_TRACK = "#1E1035"
 
 class JarvisHUD(ctk.CTk):
-    def __init__(self):
+    def __init__(self, show_splash: bool = True):
         super().__init__()
+        self.show_splash = show_splash
+
+        # Explicit Windows AppUserModelID & Taskbar identity
+        try:
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("RCHER.AutonomousAI.Companion.1.0")
+        except Exception:
+            pass
+
+        self.title("R-CHER")
+
+        # Load Official R-CHER Icon & Assets
+        self.assets_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "assets"))
+        ico_path = os.path.join(self.assets_dir, "rcher.ico")
+        if os.path.exists(ico_path):
+            try:
+                self.iconbitmap(ico_path)
+            except Exception:
+                pass
+
+        # Load Official R-CHER HUD Center Logo
+        self.hud_logo_photo = None
+        logo_path = os.path.join(self.assets_dir, "rcher_hud_logo.png")
+        if os.path.exists(logo_path):
+            try:
+                raw_logo = Image.open(logo_path)
+                self.hud_logo_photo = ImageTk.PhotoImage(raw_logo)
+            except Exception as e:
+                print(f"[R-CHER Logo Load] {e}")
 
         # =========================================================
         # Change 1: Frameless, Circular Floating Window (No Rectangular OS Window)
@@ -92,6 +123,62 @@ class JarvisHUD(ctk.CTk):
         self.after(1000, self._update_live_clock)
         self.after(2000, self._update_live_telemetry)
         self.after(1000, self._check_inactivity_loop)
+        self.after(200, self._ensure_taskbar_app_window)
+
+        # Launch 5-Second Neural Splash Screen
+        if self.show_splash:
+            self.withdraw()
+            from jarvis.ui.splash import RcherSplashScreen
+            self.splash = RcherSplashScreen(
+                master=self,
+                on_complete=self._on_splash_complete,
+                duration_seconds=5.0
+            )
+
+    def _ensure_taskbar_app_window(self):
+        """Forces the custom borderless window to display on Windows Taskbar with title 'R-CHER'."""
+        try:
+            hwnd = ctypes.windll.user32.GetParent(self.winfo_id())
+            if not hwnd:
+                hwnd = self.winfo_id()
+            GWL_EXSTYLE = -20
+            WS_EX_APPWINDOW = 0x00040000
+            WS_EX_TOOLWINDOW = 0x00000080
+            style = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+            style = (style | WS_EX_APPWINDOW) & ~WS_EX_TOOLWINDOW
+            ctypes.windll.user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style)
+            ctypes.windll.user32.SetWindowTextW(hwnd, "R-CHER")
+
+            ico_path = os.path.join(self.assets_dir, "rcher.ico")
+            if os.path.exists(ico_path):
+                IMAGE_ICON = 1
+                LR_LOADFROMFILE = 0x00000010
+                LR_DEFAULTSIZE = 0x00000040
+                hicon = ctypes.windll.user32.LoadImageW(None, ico_path, IMAGE_ICON, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE)
+                if hicon:
+                    WM_SETICON = 0x0080
+                    ICON_BIG = 1
+                    ICON_SMALL = 0
+                    ctypes.windll.user32.SendMessageW(hwnd, WM_SETICON, ICON_BIG, hicon)
+                    ctypes.windll.user32.SendMessageW(hwnd, WM_SETICON, ICON_SMALL, hicon)
+        except Exception as e:
+            print(f"[R-CHER Taskbar Hook] {e}")
+
+    def _on_splash_complete(self):
+        self.deiconify()
+        self.lift()
+        self.attributes("-topmost", True)
+        self.last_activity_time = time.time()
+        self._ensure_taskbar_app_window()
+        # Automatically greet the user upon boot/splash completion
+        def greet_boot():
+            time.sleep(0.4)
+            if hasattr(brain, "generate_wake_status_greeting"):
+                greeting = brain.generate_wake_status_greeting()
+            else:
+                greeting = brain._generate_warm_greeting()
+            voice_output.speak(greeting)
+        threading.Thread(target=greet_boot, daemon=True).start()
 
     def _build_interface(self):
         """Construct the transparent master stage with central radar canvas & 4 floating glass cards."""
@@ -179,7 +266,7 @@ class JarvisHUD(ctk.CTk):
             padx=10,
             pady=2
         )
-        self.canvas.create_window(self.cx, self.cy + 36, window=self.state_label)
+        self.canvas.create_window(self.cx, self.cy + 115, window=self.state_label)
 
         # Soundwave Equalizer Frame
         self.wave_frame = ctk.CTkFrame(self, fg_color="transparent", height=24)
@@ -188,7 +275,7 @@ class JarvisHUD(ctk.CTk):
             b = ctk.CTkFrame(self.wave_frame, width=3, height=8 + (i % 3) * 6, corner_radius=2, fg_color=COLOR_ACCENT_GLOW)
             b.pack(side="left", padx=2)
             self.wave_bars.append(b)
-        self.canvas.create_window(self.cx, self.cy + 65, window=self.wave_frame)
+        self.canvas.create_window(self.cx, self.cy + 144, window=self.wave_frame)
 
         # -------------------------------------------------------------
         # 3. FOUR FLOATING GLASSMORPHIC CARDS (Positioned matching reference image)
@@ -564,22 +651,25 @@ class JarvisHUD(ctk.CTk):
                 start=-40, extent=80, style="arc", outline="#6B21A8", width=2, tags="hud_drawing"
             )
 
-            # 7. SWIRLING ENERGY VORTEX / PLASMA ORB CORE (r = 114)
-            orb_points = []
-            for i in range(40):
-                theta = (i * 2 * math.pi) / 40
-                wave = math.sin(theta * 5 + self.plasma_phase) * 5 + math.cos(theta * 3 - self.plasma_phase * 1.5) * 3
-                r = 114 + wave
-                px = cx + math.cos(theta) * r
-                py = cy + math.sin(theta) * r
-                orb_points.extend([px, py])
+            # 7. R-CHER LOGO CENTERPIECE (Neural Ribbon AI Identity)
+            if getattr(self, "hud_logo_photo", None):
+                self.canvas.create_image(cx, cy - 8, image=self.hud_logo_photo, tags="hud_drawing")
+            else:
+                orb_points = []
+                for i in range(40):
+                    theta = (i * 2 * math.pi) / 40
+                    wave = math.sin(theta * 5 + self.plasma_phase) * 5 + math.cos(theta * 3 - self.plasma_phase * 1.5) * 3
+                    r = 114 + wave
+                    px = cx + math.cos(theta) * r
+                    py = cy + math.sin(theta) * r
+                    orb_points.extend([px, py])
 
-            if len(orb_points) >= 6:
-                self.canvas.create_polygon(orb_points, outline=COLOR_ACCENT_GLOW, fill="#100620", width=2, smooth=True, tags="hud_drawing")
+                if len(orb_points) >= 6:
+                    self.canvas.create_polygon(orb_points, outline=COLOR_ACCENT_GLOW, fill="#100620", width=2, smooth=True, tags="hud_drawing")
 
-            # Central Chevron & Logo Typography
-            self.canvas.create_text(cx, cy - 24, text="▲", fill=COLOR_ACCENT_GLOW, font=("Segoe UI", 20, "bold"), tags="hud_drawing")
-            self.canvas.create_text(cx, cy + 4, text="OOPs", fill="#FFFFFF", font=("Segoe UI", 18, "bold"), tags="hud_drawing")
+                # Central Chevron & Logo Typography fallback
+                self.canvas.create_text(cx, cy - 24, text="▲", fill=COLOR_ACCENT_GLOW, font=("Segoe UI", 20, "bold"), tags="hud_drawing")
+                self.canvas.create_text(cx, cy + 4, text="R-CHER", fill="#FFFFFF", font=("Segoe UI", 16, "bold"), tags="hud_drawing")
 
             # Equalizer bar height bounce
             if self.is_listening or self.is_speaking:

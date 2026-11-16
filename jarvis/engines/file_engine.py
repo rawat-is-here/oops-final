@@ -45,7 +45,9 @@ from jarvis.memory.db import get_db_connection
 # ─────────────────────────────────────────────────────────────────────────────
 _SKIP_DIRS: frozenset[str] = frozenset({
     "node_modules", "__pycache__", "venv", ".venv", ".git", ".idea", "dist", "build",
-    "$recycle.bin", "$winreagent", "system volume information", "windows", "appdata", "config.msi"
+    "$recycle.bin", "$winreagent", "system volume information", "windows", "appdata", "config.msi",
+    "program files", "program files (x86)", "programdata", "msocache", "recovery", "perflogs",
+    "xampp", "mingw", "python314", "site-packages", "virtual machines"
 })
 
 
@@ -326,12 +328,12 @@ class FileNavigator(FileEngineBase):
         if "download" in f_low:
             return str(downloads)
 
-        return str(desktop)
+        return ""
 
     def list_directory(self, path: str, show_hidden: bool = False, limit: int = 50) -> dict:
         """List all files and sub-folders at path with metadata."""
         security_manager.check_permission("list_directory", PermissionLevel.READ, target=path)
-        resolved = self.resolve_folder_path(path) if not os.path.isabs(path) else path
+        resolved = path if (path and os.path.isabs(path)) else (self.resolve_folder_path(path) or str(self.get_desktop_dir()))
         if not os.path.isdir(resolved):
             return {"path": resolved, "files": [], "folders": [], "total": 0, "error": "Not a directory"}
 
@@ -449,9 +451,13 @@ class FileSearchEngine(FileEngineBase):
             return 0.98
 
         q_set, c_set = set(q_toks), set(c_toks)
+        common = q_set & c_set if (q_set and c_set) else set()
+        matcher = difflib.SequenceMatcher(None, q_clean, c_clean)
+        if not common and matcher.real_quick_ratio() < 0.50 and matcher.quick_ratio() < 0.50:
+            return 0.0
+
         token_score = 0.0
         if q_set and c_set:
-            common = q_set & c_set
             exact_overlap = len(common) / max(len(q_set), 1)
             similar_words = 0.0
             for qw in q_set:
@@ -461,13 +467,19 @@ class FileSearchEngine(FileEngineBase):
             word_sim_ratio = similar_words / max(len(q_set), 1)
             token_score = max(exact_overlap, word_sim_ratio)
 
-        seq_ratio = difflib.SequenceMatcher(None, q_clean, c_clean).ratio()
-        base_score = seq_ratio * 0.5 if (token_score == 0.0 and seq_ratio < 0.60) else max(seq_ratio, token_score)
+        seq_ratio = matcher.ratio()
 
-        for qw in q_set:
-            if len(qw) >= 4 and any(qw in cw for cw in c_set):
-                base_score = max(base_score, 0.75)
-                break
+        if len(q_toks) > 1:
+            # Multi-word queries: rely primarily on token overlap (75%) + sequence ratio (25%)
+            base_score = 0.75 * token_score + 0.25 * seq_ratio
+        else:
+            # Single token: direct sequence ratio or token score
+            base_score = seq_ratio if token_score > 0 else (seq_ratio * 0.5 if seq_ratio < 0.60 else seq_ratio)
+            if len(q_set) == 1:
+                for qw in q_set:
+                    if len(qw) >= 4 and any(qw in cw for cw in c_set):
+                        base_score = max(base_score, 0.75)
+                        break
 
         for ext in (".html", ".htm", ".txt", ".py", ".json", ".md", ".bat", ".pptx", ".pdf",
                     ".docx", ".cpp", ".h", ".hpp", ".js", ".ts", ".cs"):
@@ -478,7 +490,7 @@ class FileSearchEngine(FileEngineBase):
         return round(min(1.0, max(0.0, base_score)), 3)
 
     def search_files(self, query: str = "", file_types=None, base_dirs=None,
-                     limit: int = 30, min_confidence: float = 0.40,
+                     limit: int = 30, min_confidence: float = 0.50,
                      folder_hint: Optional[str] = None) -> list[dict]:
         """Fast disk search within authorized dirs by filename, query, or extension."""
         security_manager.check_permission("search_files", PermissionLevel.READ)
@@ -515,21 +527,30 @@ class FileSearchEngine(FileEngineBase):
                 matches.sort(key=lambda x: (x["confidence"], x["mtime"]), reverse=True)
                 return matches[:limit]
 
-        # 2. Search primary user hubs first (Desktop, Documents, Downloads, Workspace)
+        # 2. Search entire system unless specific base_dirs provided
         if base_dirs:
-            target_dirs = base_dirs
+            target_dirs = [base_dirs] if isinstance(base_dirs, str) else list(base_dirs)
         else:
-            from jarvis.config.settings import DESKTOP_DIR, DOCUMENTS_DIR, DOWNLOADS_DIR, WORKSPACE_DIR
-            target_dirs = [
+            from jarvis.config.settings import DESKTOP_DIR, DOCUMENTS_DIR, DOWNLOADS_DIR, WORKSPACE_DIR, SYSTEM_DRIVES
+            user_hubs = [
                 str(DESKTOP_DIR), str(DOWNLOADS_DIR), str(DOCUMENTS_DIR), str(WORKSPACE_DIR),
-                "D:\\", "E:\\"
+                str(Path.home() / "Pictures"), str(Path.home() / "Music"), str(Path.home() / "Videos"),
             ]
-            target_dirs = [d for d in target_dirs if os.path.exists(d)]
+            other_drives = [d for d in SYSTEM_DRIVES if os.path.exists(d) and not d.upper().startswith("C:")]
+            c_user = os.path.join("C:\\", "Users", os.getenv("USERNAME", ""))
+            target_dirs = list(dict.fromkeys(user_hubs + [c_user] + other_drives))
 
         for bdir in target_dirs:
             if not os.path.exists(bdir):
                 continue
+            is_drive_root = (len(bdir.rstrip("\\/")) <= 2 and (bdir.endswith(":\\") or bdir.endswith(":")))
+            is_user_root = (os.path.normpath(bdir) == os.path.normpath(os.path.join("C:\\", "Users", os.getenv("USERNAME", ""))))
+            base_depth = bdir.count(os.sep)
             for root, dirs, files in os.walk(bdir):
+                depth = root.count(os.sep) - base_depth
+                if (is_drive_root and depth > 4) or (is_user_root and depth > 1):
+                    dirs[:] = []
+                    continue
                 dirs[:] = [d for d in dirs if not self._is_hidden(d)]
                 for fname in files:
                     if fname.startswith("."):
@@ -562,16 +583,34 @@ class FileSearchEngine(FileEngineBase):
         return results
 
     def search_folders(self, query: str = "", base_dirs=None, limit: int = 15,
-                       min_confidence: float = 0.40) -> list[dict]:
-        """Fast folder search within authorized directories."""
+                       min_confidence: float = 0.50) -> list[dict]:
+        """Fast folder search across entire system unless base_dirs specified."""
         security_manager.check_permission("search_folders", PermissionLevel.READ)
-        target_dirs = base_dirs or self._authorized_dirs
+        if base_dirs:
+            target_dirs = [base_dirs] if isinstance(base_dirs, str) else list(base_dirs)
+        else:
+            from jarvis.config.settings import DESKTOP_DIR, DOCUMENTS_DIR, DOWNLOADS_DIR, WORKSPACE_DIR, SYSTEM_DRIVES
+            user_hubs = [
+                str(DESKTOP_DIR), str(DOWNLOADS_DIR), str(DOCUMENTS_DIR), str(WORKSPACE_DIR),
+                str(Path.home() / "Pictures"), str(Path.home() / "Music"), str(Path.home() / "Videos"),
+            ]
+            other_drives = [d for d in SYSTEM_DRIVES if os.path.exists(d) and not d.upper().startswith("C:")]
+            c_user = os.path.join("C:\\", "Users", os.getenv("USERNAME", ""))
+            target_dirs = list(dict.fromkeys(user_hubs + [c_user] + other_drives))
+
         query_strip = query.strip()
         matches: list[dict] = []
         for bdir in target_dirs:
             if not os.path.exists(bdir):
                 continue
+            is_drive_root = (len(bdir.rstrip("\\/")) <= 2 and (bdir.endswith(":\\") or bdir.endswith(":")))
+            is_user_root = (os.path.normpath(bdir) == os.path.normpath(os.path.join("C:\\", "Users", os.getenv("USERNAME", ""))))
+            base_depth = bdir.count(os.sep)
             for root, dirs, _ in os.walk(bdir):
+                depth = root.count(os.sep) - base_depth
+                if (is_drive_root and depth > 4) or (is_user_root and depth > 1):
+                    dirs[:] = []
+                    continue
                 dirs[:] = [d for d in dirs if not self._is_hidden(d)]
                 for dname in dirs:
                     conf = self._compute_match_confidence(query_strip, dname) if query_strip else 1.0
@@ -587,6 +626,9 @@ class FileSearchEngine(FileEngineBase):
                             })
                         except (OSError, PermissionError):
                             continue
+            # Early break if an exact match is discovered in user hubs
+            if matches and any(m["confidence"] >= 0.95 for m in matches):
+                break
         matches.sort(key=lambda x: (x["confidence"], x["mtime"]), reverse=True)
         results = matches[:limit]
         audit_logger.log("search_folders", PermissionLevel.READ, "SUCCESS", query,
@@ -626,10 +668,9 @@ class FileSearchEngine(FileEngineBase):
         return matched
 
     def resolve_file_in_folder(self, filename_or_query: str, folder_path=None,
-                               min_confidence: float = 0.40) -> Optional[str]:
+                               min_confidence: float = 0.50) -> Optional[str]:
         if folder_path is None or not os.path.exists(folder_path):
-            from jarvis.config.settings import WORKSPACE_DIR
-            folder_path = str(WORKSPACE_DIR)
+            return None
         query = filename_or_query.strip()
         direct = os.path.join(folder_path, query)
         if os.path.exists(direct) and os.path.isfile(direct):
@@ -986,7 +1027,7 @@ class FileOperationsEngine(FileEngineBase):
             audit_logger.log("create_file", PermissionLevel.MODIFICATION, "FAILED", target_path, str(e))
             return {"success": False, "error": str(e)}
 
-    def open_folder(self, folder_query_or_path: str, min_confidence: float = 0.40) -> tuple[bool, str]:
+    def open_folder(self, folder_query_or_path: str, min_confidence: float = 0.50) -> tuple[bool, str]:
         """Open directory in Windows File Explorer."""
         security_manager.check_permission("open_folder", PermissionLevel.NORMAL_CONTROL, target=folder_query_or_path)
         path = folder_query_or_path.strip().strip("'\"")
@@ -994,7 +1035,7 @@ class FileOperationsEngine(FileEngineBase):
             target_path, conf_note = path, ""
         else:
             alias_path = _navigator.resolve_folder_path(path)
-            if os.path.isdir(alias_path):
+            if alias_path and os.path.isdir(alias_path):
                 target_path, conf_note = alias_path, ""
             else:
                 results = _searcher.search_folders(path, limit=1, min_confidence=min_confidence)
@@ -1002,7 +1043,7 @@ class FileOperationsEngine(FileEngineBase):
                     target_path = results[0]["path"]
                     conf_note = f" ({results[0]['confidence_percent']}% match)"
                 else:
-                    return False, f"No matching folder found for '{path}' (confidence below 40%)."
+                    return False, f"No matching folder found for '{path}' (confidence score below {int(min_confidence*100)}%)."
         try:
             os.startfile(target_path)
         except Exception:
@@ -1181,7 +1222,10 @@ class FileAnaphoraResolver(FileEngineBase):
         "open it", "open that", "open that file", "open that pdf", "open that pdf file then",
         "open that document", "open the file", "open the pdf", "open that one",
         "read it", "read that", "read that file", "read that pdf", "read that document",
-        "that one", "it", "pdf file", "the pdf file then", "that pdf file then"
+        "that one", "it", "pdf file", "the pdf file then", "that pdf file then",
+        "downloaded file", "the downloaded file", "the download", "latest download",
+        "recent download", "download", "downloaded pdf", "downloaded document",
+        "downloaded image", "downloaded video"
     })
 
     def get_subsystem_name(self) -> str:
@@ -1235,13 +1279,47 @@ class FileAnaphoraResolver(FileEngineBase):
         if cand and cand.get("path") and os.path.exists(cand["path"]):
             return cand["path"]
 
-        # 2. Check active folder or folder hint on disk
+        # 2. Check Downloads directory if query refers to download
+        is_dl = any(w in query.lower() for w in ("download", "downloaded"))
+        if is_dl:
+            from jarvis.config.settings import DOWNLOADS_DIR
+            dl_dir = DOWNLOADS_DIR if (DOWNLOADS_DIR and DOWNLOADS_DIR.exists()) else (Path.home() / "Downloads")
+            if dl_dir.exists():
+                try:
+                    entries = [
+                        entry.path for entry in os.scandir(dl_dir)
+                        if entry.is_file() and not self._is_hidden(entry.name) and
+                        (not ext_hint or entry.name.lower().endswith(ext_hint))
+                    ]
+                    if entries:
+                        entries.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+                        return entries[0]
+                except Exception:
+                    pass
+
+        # 3. Check active folder or folder hint on disk
         target_folder = folder_hint or tracker.get_active_folder()
         if target_folder and os.path.exists(target_folder) and os.path.isdir(target_folder):
             try:
                 entries = [
                     entry.path for entry in os.scandir(target_folder)
-                    if entry.is_file() and (not ext_hint or entry.name.lower().endswith(ext_hint))
+                    if entry.is_file() and not self._is_hidden(entry.name) and
+                    (not ext_hint or entry.name.lower().endswith(ext_hint))
+                ]
+                if entries:
+                    entries.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+                    return entries[0]
+            except Exception:
+                pass
+
+        # 4. Fallback for generic "open it" when nothing was tracked yet: check Downloads directory
+        dl_fallback = Path.home() / "Downloads"
+        if dl_fallback.exists() and query.strip().lower() in ("it", "open it", "that file", "the file"):
+            try:
+                entries = [
+                    entry.path for entry in os.scandir(dl_fallback)
+                    if entry.is_file() and not self._is_hidden(entry.name) and
+                    (not ext_hint or entry.name.lower().endswith(ext_hint))
                 ]
                 if entries:
                     entries.sort(key=lambda p: os.path.getmtime(p), reverse=True)
@@ -1323,14 +1401,14 @@ class FileEngine:
         return self._search._compute_match_confidence(query, candidate_name)
 
     def search_files(self, query: str = "", file_types=None, base_dirs=None,
-                     limit: int = 30, min_confidence: float = 0.40,
+                     limit: int = 30, min_confidence: float = 0.50,
                      folder_hint: Optional[str] = None) -> list[dict]:
         return self._search.search_files(query, file_types=file_types, base_dirs=base_dirs,
                                          limit=limit, min_confidence=min_confidence,
                                          folder_hint=folder_hint)
 
     def search_folders(self, query: str = "", base_dirs=None, limit: int = 15,
-                       min_confidence: float = 0.40) -> list[dict]:
+                       min_confidence: float = 0.50) -> list[dict]:
         return self._search.search_folders(query, base_dirs=base_dirs, limit=limit, min_confidence=min_confidence)
 
     def list_folder_files(self, folder: str = "desktop", extension: str = "") -> list[dict]:
@@ -1365,7 +1443,7 @@ class FileEngine:
         return self._search.find_files_in_project(project_dir, extension=extension)
 
     def resolve_file_in_folder(self, filename_or_query: str, folder_path=None,
-                               min_confidence: float = 0.40) -> Optional[str]:
+                               min_confidence: float = 0.50) -> Optional[str]:
         return self._search.resolve_file_in_folder(filename_or_query, folder_path, min_confidence=min_confidence)
 
     def index_files(self) -> int:
@@ -1385,36 +1463,48 @@ class FileEngine:
 
     # ── Smart file open (polymorphic dispatch with Anaphora Resolution) ──────
     def open_file(self, filename_or_query: str, folder_path=None, force_editor: bool = False,
-                  min_confidence: float = 0.40) -> tuple[bool, str]:
+                  min_confidence: float = 0.50) -> tuple[bool, str]:
         """
         Intelligently opens a target file:
         1. Contextual anaphora resolution ("that file", "that pdf file", "open it", "the file")
         2. Direct resolution in target folder
         3. Context tracker fallback
-        4. Safe scoped search (preventing random repo scans)
+        4. Safe scoped search (searches whole system if folder_path not specified)
         5. Polymorphic launch dispatch (CodeFileHandler vs MediaFileHandler)
         """
         raw_query = str(filename_or_query).strip().strip("'\"")
         target_path = None
+        best_conf = 0.0
+
+        # Direct absolute path check
+        if os.path.isabs(raw_query) and os.path.isfile(raw_query):
+            target_path = raw_query
+            best_conf = 1.0
 
         # 1. Anaphoric Resolution ("that file", "that pdf file", "open it", "the file")
-        if self._anaphora.is_anaphoric_reference(raw_query) or raw_query.lower() in ("file", "pdf", "document", "the file", "the pdf"):
+        if not target_path and (self._anaphora.is_anaphoric_reference(raw_query) or raw_query.lower() in ("file", "pdf", "document", "the file", "the pdf")):
             resolved = self._anaphora.resolve(raw_query, self._context, folder_hint=folder_path)
             if resolved and os.path.exists(resolved):
                 target_path = resolved
+                best_conf = 1.0
 
-        # 2. Check direct path / file inside target folder
-        if not target_path:
+        # 2. Check direct path / file inside target folder (if folder_path specified)
+        if not target_path and folder_path and os.path.isdir(folder_path):
             target_path = self._search.resolve_file_in_folder(raw_query, folder_path, min_confidence=min_confidence)
+            if target_path:
+                best_conf = self._search.compute_match_confidence(raw_query, os.path.basename(target_path))
 
         # 3. Context Tracker fallback with extension hint
         if not target_path or not os.path.exists(target_path):
             ext_hint = self._anaphora.extract_extension_hint(raw_query)
             ctx_cand = self._context.get_last_file(extension=ext_hint)
             if ctx_cand and ctx_cand.get("path") and os.path.exists(ctx_cand["path"]):
-                target_path = ctx_cand["path"]
+                c_conf = self._search.compute_match_confidence(raw_query, ctx_cand.get("filename", ""))
+                if c_conf >= min_confidence:
+                    target_path = ctx_cand["path"]
+                    best_conf = c_conf
 
-        # 4. Scoped Search
+        # 4. Scoped Search (whole system if folder_path not specified)
         if not target_path or not os.path.exists(target_path):
             search_roots = [folder_path] if (folder_path and os.path.exists(folder_path)) else None
             matches = self._search.search_files(query=raw_query, base_dirs=search_roots, limit=1, min_confidence=min_confidence)
@@ -1424,9 +1514,10 @@ class FileEngine:
                 ext_hint = self._anaphora.extract_extension_hint(raw_query)
                 if not ext_hint or cand_path.lower().endswith(ext_hint):
                     target_path = cand_path
+                    best_conf = matches[0]["confidence"]
 
-        if not target_path or not os.path.exists(target_path):
-            return False, f"Could not find matching file for '{filename_or_query}', sir."
+        if not target_path or not os.path.exists(target_path) or best_conf < min_confidence:
+            return False, f"Could not find matching file for '{filename_or_query}' (confidence score below {int(min_confidence*100)}%), sir."
 
         # Record access in context tracker
         self._context.record_file_access(target_path, action="open")
@@ -1437,12 +1528,12 @@ class FileEngine:
         return self._media.open_media_file(target_path)
 
     def open_file_in_editor(self, filename_or_query: str, folder_path=None,
-                            min_confidence: float = 0.40) -> tuple[bool, str]:
+                            min_confidence: float = 0.50) -> tuple[bool, str]:
         return self.open_file(filename_or_query, folder_path=folder_path,
                               force_editor=True, min_confidence=min_confidence)
 
     # ── FileOperationsEngine ──────────────────────────────────────────────────
-    def open_folder(self, folder_query_or_path: str, min_confidence: float = 0.40) -> tuple[bool, str]:
+    def open_folder(self, folder_query_or_path: str, min_confidence: float = 0.50) -> tuple[bool, str]:
         return self._ops.open_folder(folder_query_or_path, min_confidence=min_confidence)
 
     def copy_file(self, src: str, dst_dir: str) -> tuple[bool, str]:

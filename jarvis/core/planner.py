@@ -18,8 +18,40 @@ class Planner:
             return []
 
         # =============================================================
-        # FAST & SAFE ALARM / TIMER / CLOCK DECOMPOSITION
+        # 1. ONLINE COGNITIVE LAYER FIRST: ONLINE LLM ALWAYS DECIDES
         # =============================================================
+        try:
+            llm_plan = llm_manager.decompose_instruction(text)
+            if isinstance(llm_plan, list):
+                # Guard: ensure no alarm task slips into blocking self-solve
+                for step in llm_plan:
+                    if step.get("action") == "self_solve_task":
+                        task_text = str(step.get("task", "")).lower()
+                        if "alarm" in task_text or "reminder" in task_text:
+                            from jarvis.engines.alarm_engine import alarm_engine
+                            parsed = alarm_engine.parse_time_string(text)
+                            if parsed:
+                                hr, mn = parsed
+                                period = "AM" if hr < 12 else "PM"
+                                disp_hr = hr if hr <= 12 else hr - 12
+                                if disp_hr == 0:
+                                    disp_hr = 12
+                                t_str = f"{disp_hr}:{mn:02d} {period}"
+                                step.update({"action": "set_alarm", "target": t_str, "label": f"Set alarm for {t_str}"})
+                return llm_plan
+        except Exception as e:
+            print(f"[Planner Cognitive Engine Offline: {e}]")
+
+        # =============================================================
+        # 2. EMERGENCY OFFLINE FALLBACK (Only if LLM is offline/unreachable)
+        # =============================================================
+        return self._offline_fallback_planner(text)
+
+    def _offline_fallback_planner(self, text: str) -> list[dict]:
+        """
+        Comprehensive rule-based fallback when no internet/model is reachable.
+        Guarantees basic hardware, file, media, and alarm functions remain usable offline.
+        """
         t_low = text.lower().strip()
         if "alarm" in t_low or "wake me up" in t_low:
             if any(w in t_low for w in ("cancel", "stop", "remove", "delete")):
@@ -48,17 +80,10 @@ class Planner:
                 return [{"action": "set_timer", "duration": sec, "label": f"Set timer for {sec}s"}]
 
         # Telemetry & Hardware status fast paths (GPU, CPU, RAM, Storage, Battery, System Telemetry)
-        if any(w in t_low for w in (
-            "gpu", "graphics card", "video controller", "vram", "display adapter",
-            "cpu", "processor", "compute load",
-            "ram", "memory usage", "virtual memory",
-            "disk space", "storage space", "storage status", "free space",
-            "system telemetry", "system status", "telemetry status", "system health", "diagnostics",
-            "overall system", "hardware status"
-        )) and any(w in t_low for w in (
-            "status", "whats", "what is", "how is", "how are", "check", "usage", "load",
-            "telemetry", "health", "doing", "holding", "overloaded", "running", "diagnostic", "diagnostics"
-        )):
+        # Uses word boundaries (\b) to avoid false collisions (e.g. "ram" in "telegram" or "whats" in "whatsapp")
+        _telem_targets = r'\b(?:gpu|graphics card|video controller|vram|display adapter|cpu|processor|compute load|ram|memory usage|virtual memory|disk space|storage space|storage status|free space|system telemetry|system status|telemetry status|system health|diagnostics|overall system|hardware status)\b'
+        _telem_triggers = r'\b(?:status|whats|what is|how is|how are|check|usage|load|telemetry|health|doing|holding|overloaded|running|diagnostic|diagnostics)\b'
+        if re.search(_telem_targets, t_low, re.I) and re.search(_telem_triggers, t_low, re.I):
             return [{"action": "get_system_telemetry", "target": t_low, "label": f"Check {t_low}"}]
 
         if "battery" in t_low or "charging" in t_low:
@@ -289,34 +314,6 @@ class Planner:
                 tgt = tgt.replace(kw, "").strip()
             return [{"action": "delete_file", "target": tgt, "label": f"Delete file {tgt}"}]
 
-        # =============================================================
-        # PRIMARY COGNITIVE REASONING LAYER: LLM ALWAYS DECIDES
-        # =============================================================
-        try:
-            llm_plan = llm_manager.decompose_instruction(text)
-            if isinstance(llm_plan, list):
-                # Guard: ensure no alarm task slips into blocking self-solve
-                for step in llm_plan:
-                    if step.get("action") == "self_solve_task":
-                        task_text = str(step.get("task", "")).lower()
-                        if "alarm" in task_text or "reminder" in task_text:
-                            from jarvis.engines.alarm_engine import alarm_engine
-                            parsed = alarm_engine.parse_time_string(text)
-                            if parsed:
-                                hr, mn = parsed
-                                period = "AM" if hr < 12 else "PM"
-                                disp_hr = hr if hr <= 12 else hr - 12
-                                if disp_hr == 0:
-                                    disp_hr = 12
-                                t_str = f"{disp_hr}:{mn:02d} {period}"
-                                step.update({"action": "set_alarm", "target": t_str, "label": f"Set alarm for {t_str}"})
-                return llm_plan
-        except Exception as e:
-            print(f"[Planner Cognitive Engine Offline: {e}]")
-
-        # =============================================================
-        # MINIMAL OFFLINE EMERGENCY FALLBACK (Only if LLM is unreachable)
-        # =============================================================
         return self._minimal_offline_fallback(text)
 
     def _minimal_offline_fallback(self, instruction: str) -> list[dict]:
@@ -327,21 +324,25 @@ class Planner:
         text = instruction.lower().strip()
         plan = []
 
-        if "mute" in text and "unmute" not in text:
+        if ("mute" in text and "unmute" not in text) or any(k in text for k in ("mute karo", "awaz band", "sound band")):
             return [{"action": "audio_mute", "label": "Mute audio (offline)"}]
-        if "unmute" in text:
+        if "unmute" in text or any(k in text for k in ("unmute karo", "awaz chalu", "sound chalu", "awaz on")):
             return [{"action": "audio_unmute", "label": "Unmute audio (offline)"}]
-        if "volume up" in text:
+        if "volume up" in text or any(k in text for k in ("volume badhao", "awaz badhao", "awaz tezi")):
             return [{"action": "audio_set_volume", "target": 70, "label": "Set volume to 70% (offline)"}]
-        if "volume down" in text:
+        if "volume down" in text or any(k in text for k in ("volume kam", "awaz kam", "thoda kam karo")):
             return [{"action": "audio_set_volume", "target": 30, "label": "Set volume to 30% (offline)"}]
-        if text.startswith("play ") or text.startswith("listen to "):
-            target = text.replace("play ", "").replace("listen to ", "").strip()
-            return [{"action": "play_media", "target": target, "platform": "auto", "label": f"Play '{target}' (offline)"}]
-        if any(w in text for w in ("pause music", "pause song")):
+        if text.startswith("play ") or text.startswith("listen to ") or any(k in text for k in ("gaana chalao", "song chalao", "gaana sunao", "play karo")):
+            target = text
+            for kw in ("play ", "listen to ", "gaana chalao", "song chalao", "gaana sunao", "play karo", "karo", "chalao", "sunao", "spotify pe ", "youtube pe "):
+                target = target.replace(kw, "").strip()
+            return [{"action": "play_media", "target": target or text, "platform": "auto", "label": f"Play '{target or text}' (offline)"}]
+        if any(w in text for w in ("pause music", "pause song", "gaana roko", "pause karo", "rok do")):
             return [{"action": "media_control", "command": "pause", "label": "Pause media (offline)"}]
-        if any(w in text for w in ("resume music", "resume song")):
+        if any(w in text for w in ("resume music", "resume song", "chalu karo", "resume karo")):
             return [{"action": "media_control", "command": "resume", "label": "Resume media (offline)"}]
+        if any(w in text for w in ("close window", "app band karo", "window band karo", "band karo")):
+            return [{"action": "close_app", "target": "current", "label": "Close window (offline)"}]
 
         # If offline and unable to plan, hand over to self-solve / local execution
         return plan

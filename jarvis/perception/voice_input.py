@@ -101,8 +101,9 @@ class GroqWhisperRecognizer(ISpeechRecognizer):
     Provides ~100-150ms transcription latency with exceptional noise immunity.
     Includes multi-key failover and quota resilience.
     """
-    def __init__(self, model: str = "whisper-large-v3-turbo"):
+    def __init__(self, model: str = "whisper-large-v3-turbo", language: str = "en"):
         self._model = model
+        self._language = language
         self._api_keys = [
             os.getenv("GROQ_API_KEY"),
             os.getenv("GROQ_API_KEY_BACKUP_1"),
@@ -159,7 +160,8 @@ class GroqWhisperRecognizer(ISpeechRecognizer):
                 transcription = client.audio.transcriptions.create(
                     file=wav_buf,
                     model=self._model,
-                    prompt="R-Cher, Archer, Jarvis, system commands",
+                    language=self._language,
+                    prompt="R-Cher, Archer, Jarvis, Hinglish, Hindi, play gaana, gaane sunao, chalao, band karo, kholo, volume badhao, volume kam karo, awaz kam karo, open karo, desktop, files, system commands",
                     response_format="text"
                 )
                 text = str(transcription).strip() if transcription else ""
@@ -190,7 +192,7 @@ class GoogleWebSpeechRecognizer(ISpeechRecognizer):
             return ""
         audio_data = sr.AudioData(pcm_bytes, sample_rate, 2)
         try:
-            text = self._recognizer.recognize_google(audio_data)
+            text = self._recognizer.recognize_google(audio_data, language="en-IN")
             return text.strip()
         except (sr.UnknownValueError, sr.RequestError, Exception):
             return ""
@@ -236,7 +238,7 @@ class VoiceInput:
 
         self._audio_filter: IAudioFilter = ButterworthBandpassFilter()
         self._stt_engine: ISpeechRecognizer = CompositeSpeechRecognizer(
-            primary=GroqWhisperRecognizer(model="whisper-large-v3-turbo"),
+            primary=GroqWhisperRecognizer(model="whisper-large-v3-turbo", language="en"),
             secondary=GoogleWebSpeechRecognizer()
         )
 

@@ -231,9 +231,9 @@ class MediaEngine:
         cleaned_query = self.clean_query(query)
         plat = platform.lower().strip() if platform else "auto"
 
-        # 0. Check for matching local media file (video/movie/audio) first unless platform is explicitly stated in query
-        explicit_online = any(w in query.lower() for w in ("on youtube", "from youtube", "on spotify", "from spotify", "youtube", "spotify", "yt"))
-        if not explicit_online:
+        # 0. Check for matching local media file (video/movie/audio) ONLY if platform is 'auto' and not explicitly online
+        explicit_online = (plat in ("youtube", "spotify", "yt")) or any(w in query.lower() for w in ("on youtube", "from youtube", "on spotify", "from spotify", "youtube", "spotify", "yt"))
+        if not explicit_online and plat == "auto":
             try:
                 from jarvis.engines.file_engine import file_engine
                 active_folder = file_engine.get_active_folder()
@@ -249,14 +249,14 @@ class MediaEngine:
                                     if ok:
                                         return True, f"Playing local media '{entry.name}', sir."
 
-                # Broader search across authorized directories
-                matches = file_engine.search_files(cleaned_query, folder_hint=active_folder, limit=3, min_confidence=0.55)
+                # Broader search across authorized directories - requires HIGH confidence (>= 0.85) to avoid false positives on songs
+                matches = file_engine.search_files(cleaned_query, folder_hint=active_folder, limit=3, min_confidence=0.85)
                 media_matches = [m for m in matches if m.get("ext", "").lower() in (
                     ".mp4", ".mkv", ".mp3", ".wav", ".flac", ".avi", ".mov", ".wmv"
                 )]
                 if media_matches:
                     top = media_matches[0]
-                    if top.get("confidence", 0) >= 0.65:
+                    if top.get("confidence", 0) >= 0.85:
                         ok, note = file_engine.open_file(top["path"])
                         if ok:
                             return True, f"Playing local media '{top['filename']}', sir."
@@ -361,6 +361,19 @@ class MediaEngine:
 
         # Step 1: Detect current active playback info
         playback_info = self.get_active_playback()
+
+        # Check if already in requested state
+        if playback_info:
+            status = str(playback_info.get("status", "")).lower()
+            title = playback_info.get("title", "")
+            app = playback_info.get("app", "media player")
+            target_desc = f"'{title}'" if title else app
+
+            if cmd in ("pause", "stop") and status in ("paused", "stopped"):
+                return True, f"The video ({target_desc}) is already paused, sir."
+
+            if cmd in ("play", "resume") and status in ("playing",):
+                return True, f"The video ({target_desc}) is already playing, sir."
 
         # Step 2: Targeted control via SMTC if pausing or resuming
         if cmd in ("pause", "stop"):
