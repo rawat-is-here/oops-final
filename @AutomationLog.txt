@@ -1,1 +1,0 @@
-2026-11-15 22:58:54.589 <string>[12] <module> -> Find Control Timeout(10s): {ClassName: 'Chrome_WidgetWin_1', ControlType: WindowControl}

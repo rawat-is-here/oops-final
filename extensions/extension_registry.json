@@ -1,135 +1,4 @@
 {
-  "auto_get_the_current_system_date_an.py": {
-    "task": "get the current system date an",
-    "created_at": "2026-11-15T11:58:30.097702",
-    "times_used": 1
-  },
-  "auto_get_the_current_system_time_an.py": {
-    "task": "get the current system time an",
-    "created_at": "2026-11-15T11:58:30.097764",
-    "times_used": 2,
-    "last_used": "2026-11-15T12:41:15.676282"
-  },
-  "auto_inspect_hod_html_in_scratch_se.py": {
-    "task": "inspect hod.html in Scratch se and count how many div tags it has",
-    "created_at": "2026-11-15T11:58:34.888359",
-    "times_used": 2,
-    "last_used": "2026-11-15T11:58:35.100341"
-  },
-  "auto_turn_off_bluetooth_on_the_syst.py": {
-    "task": "Turn off Bluetooth on the system",
-    "created_at": "2026-11-15T13:15:28.813882",
-    "times_used": 2,
-    "last_used": "2026-11-16T14:19:15.589903"
-  },
-  "auto_turn_on_bluetooth_on_the_syste.py": {
-    "task": "Turn on Bluetooth on the system",
-    "created_at": "2026-11-15T12:52:21.898814",
-    "times_used": 1
-  },
-  "auto_close_the_window.py": {
-    "task": "close the window",
-    "created_at": "2026-11-15T13:10:35.174273",
-    "times_used": 10,
-    "last_used": "2026-11-19T16:50:05.445303"
-  },
-  "auto_create_another_desktop.py": {
-    "task": "create another desktop",
-    "created_at": "2026-11-15T13:31:07.603497",
-    "times_used": 3,
-    "last_used": "2026-11-16T01:58:07.288186"
-  },
-  "auto_capture_the_current_screen_and.py": {
-    "task": "Capture the current screen and use OCR to extract and read the visible text",
-    "created_at": "2026-11-15T13:52:05.814948",
-    "times_used": 1
-  },
-  "auto_install_python_package_using_p.py": {
-    "task": "Install python package using pip and report outcome",
-    "created_at": "2026-11-15T13:52:20.429532",
-    "times_used": 1
-  },
-  "auto_download_the_pdf_of_harry_pott.py": {
-    "task": "Download the PDF of Harry Potter and the Philosopher's Stone (Book 1) and save it to the folder D:\\images",
-    "created_at": "2026-11-15T14:05:18.173440",
-    "times_used": 1
-  },
-  "auto_save_page_as_markdown.py": {
-    "task": "save page as markdown",
-    "created_at": "2026-11-15T14:12:33.301466",
-    "times_used": 1
-  },
-  "auto_click_on_the_first_link.py": {
-    "task": "click on the first link",
-    "created_at": "2026-11-15T14:13:15.325701",
-    "times_used": 1
-  },
-  "auto_if_i_earn_9_crores_and_then_do.py": {
-    "task": "if I earn 9 crores and then do fds of 1.5 CR East then how much can I earn willingly without doing anything",
-    "created_at": "2026-11-15T14:32:55.524460",
-    "times_used": 1
-  },
-  "auto_search_for__pawan_singh__in_th.py": {
-    "task": "Search for 'Pawan Singh' in the active folder 'desktop/cso' and report findings",
-    "created_at": "2026-11-15T15:39:02.678707",
-    "times_used": 1
-  },
-  "auto_acknowledge_the_user_s_call_an.py": {
-    "task": "acknowledge the user s call an",
-    "created_at": "2026-11-16T00:29:12.626372",
-    "times_used": 1
-  },
-  "auto_ayrins__a\u00ef\u00bf\u00b0_hlj\u00ef\u00bf\u00b3\u00ef\u00bf\u00b0i.py": {
-    "task": "ayrins  a\u00ef\u00bf\u00b0 hlj\u00ef\u00bf\u00b3\u00ef\u00bf\u00b0i",
-    "created_at": "2026-11-16T00:29:12.626417",
-    "times_used": 1
-  },
-  "auto_a\u00ef\u00bf\u00b0_h\u00ef\u00bf\u00a6tti_hann.py": {
-    "task": "a\u00ef\u00bf\u00b0 h\u00ef\u00bf\u00a6tti hann",
-    "created_at": "2026-11-16T00:29:12.626437",
-    "times_used": 1
-  },
-  "auto_identify_the_language_and_mean.py": {
-    "task": "identify the language and mean",
-    "created_at": "2026-11-16T00:29:12.626501",
-    "times_used": 1
-  },
-  "auto_interpret_the_icelandic_phrase.py": {
-    "task": "interpret the icelandic phrase",
-    "created_at": "2026-11-16T00:29:12.626536",
-    "times_used": 1
-  },
-  "auto_translate_the_icelandic_phrase.py": {
-    "task": "translate the icelandic phrase",
-    "created_at": "2026-11-16T00:29:12.626577",
-    "times_used": 1
-  },
-  "auto_list_available_system_commands.py": {
-    "task": "List available system commands and capabilities for the user",
-    "created_at": "2026-11-16T00:29:30.129248",
-    "times_used": 2,
-    "last_used": "2026-11-16T00:30:50.082387"
-  },
-  "auto_open_the_file__dild__dragn_edo.py": {
-    "task": "Open the file 'dild, dragn edo' (likely a typo for a media file or game) in the active folder or search for it and play/open it.",
-    "created_at": "2026-11-16T01:39:31.053230",
-    "times_used": 1
-  },
-  "auto_find_and_play_the_local_file.py": {
-    "task": "Find and play the local file 'dead poet society' (likely a video file) using the system's default media player.",
-    "created_at": "2026-11-16T01:41:19.760916",
-    "times_used": 1
-  },
-  "auto_zipod_200_tablet.py": {
-    "task": "ZIPOD 200 tablet",
-    "created_at": "2026-11-16T03:20:25.736159",
-    "times_used": 1
-  },
-  "auto_aurelia.py": {
-    "task": "aurelia",
-    "created_at": "2026-11-16T14:05:40.051088",
-    "times_used": 1
-  },
   "auto_close_1_of_the_2_of_window.py": {
     "task": "close 1 of the 2 of window",
     "created_at": "2026-11-19T17:26:31.461549",
@@ -140,24 +9,9 @@
     "created_at": "2026-11-19T17:41:11.976766",
     "times_used": 1
   },
-  "auto_close_yourself.py": {
-    "task": "close yourself",
-    "created_at": "2026-11-19T17:54:59.169588",
-    "times_used": 1
-  },
   "auto_close_all_tabs_except_your_tab.py": {
     "task": "close all tabs except your tab",
     "created_at": "2026-11-19T17:55:03.474521",
-    "times_used": 1
-  },
-  "auto_execute_a_safe_powershell_comm.py": {
-    "task": "Execute a safe PowerShell command to list the current directory contents or check system status",
-    "created_at": "2026-11-19T18:26:05.866078",
-    "times_used": 1
-  },
-  "auto_get_the_system_uptime_of_the_c.py": {
-    "task": "Get the system uptime of the computer",
-    "created_at": "2026-11-19T18:47:02.208344",
     "times_used": 1
   },
   "auto_read_the_latest_whatsapp_messa.py": {
@@ -170,34 +24,14 @@
     "created_at": "2026-11-19T19:05:06.419533",
     "times_used": 1
   },
-  "auto_aksa__hann_starti\u00ef\u00bf\u00b0_kynnt_og_hl.py": {
-    "task": "aksa  hann starti\u00ef\u00bf\u00b0 kynnt og hl",
-    "created_at": "2026-11-19T19:08:37.056741",
-    "times_used": 1
-  },
   "auto_help_user_learn_java.py": {
     "task": "Help user learn Java",
     "created_at": "2026-11-19T19:08:44.035372",
     "times_used": 1
   },
-  "auto_sness_unayni.py": {
-    "task": "'sness unayni.",
-    "created_at": "2026-11-19T19:13:51.882426",
-    "times_used": 1
-  },
-  "auto_please_moan.py": {
-    "task": "Please moan",
-    "created_at": "2026-11-19T19:14:18.093422",
-    "times_used": 1
-  },
   "auto_handle_the_instruction__archer.py": {
     "task": "Handle the instruction 'archer'",
     "created_at": "2026-11-19T19:19:34.768122",
-    "times_used": 1
-  },
-  "auto_get_up.py": {
-    "task": "get up",
-    "created_at": "2026-11-19T19:21:25.706643",
     "times_used": 1
   },
   "auto_open_lecture_number_21_how_is.py": {
@@ -219,5 +53,11 @@
     "task": "Open 2 random applications from the list of installed applications",
     "created_at": "2026-11-19T23:43:42.274326",
     "times_used": 1
+  },
+  "auto_play_the_song_you_see_by_click.py": {
+    "task": "play the song you see by click",
+    "created_at": "2026-11-19T23:52:11.705272",
+    "times_used": 2,
+    "last_used": "2026-11-19T23:53:23.314577"
   }
 }
