@@ -279,7 +279,7 @@ class OSEngine:
             'discord': ['discord.exe', 'discord'],
             'slack': ['slack.exe', 'slack'],
             'telegram': ['telegram.exe', 'telegram'],
-            'whatsapp': ['whatsapp.exe', 'whatsapp'],
+            'whatsapp': ['whatsapp.root.exe', 'whatsapp.root', 'whatsapp.exe', 'whatsapp', 'msedgewebview2.exe'],
             'steam': ['steam.exe', 'steamwebhelper.exe', 'steam']
         }
 

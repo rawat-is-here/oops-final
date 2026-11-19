@@ -5,6 +5,7 @@ Zero hardcoded regex tollbooths.
 """
 import re
 from jarvis.core.llm_provider import llm_manager
+from jarvis.core.fast_intent_matcher import fast_intent_matcher
 
 class Planner:
     def decompose(self, instruction: str) -> list[dict]:
@@ -18,7 +19,16 @@ class Planner:
             return []
 
         # =============================================================
-        # 1. ONLINE COGNITIVE LAYER FIRST: ONLINE LLM ALWAYS DECIDES
+        # 1. TIER 0: SUB-MILLISECOND FAST-PATH INTENT MATCHER (<0.1ms)
+        # Matches 800+ deterministic single-intent and setting commands offline.
+        # Eliminates 1.5-3.5s cloud LLM roundtrip latency for standard commands!
+        # =============================================================
+        fast_plan = fast_intent_matcher.match(text)
+        if fast_plan is not None:
+            return fast_plan
+
+        # =============================================================
+        # 2. TIER 1: ONLINE COGNITIVE LLM (Compound, Reasoning, Complex)
         # =============================================================
         try:
             llm_plan = llm_manager.decompose_instruction(text)

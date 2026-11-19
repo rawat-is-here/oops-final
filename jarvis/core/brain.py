@@ -263,6 +263,12 @@ class Brain:
             ok, note = comm_engine.send_whatsapp(contact=contact, message=msg, auto_send=auto_send)
             return ok, note
 
+        elif action in ("call_whatsapp", "whatsapp_call"):
+            contact = step.get("contact") or step.get("target") or ""
+            video = bool(step.get("video", False))
+            ok, note = comm_engine.call_whatsapp(contact=str(contact), video=video)
+            return ok, note
+
         elif action == "send_telegram":
             contact = step.get("contact") or step.get("target") or ""
             msg = step.get("message") or step.get("text") or ""
@@ -299,7 +305,12 @@ class Brain:
             return False, f"{target} window not found"
 
         elif action == "warm_greeting":
-            greeting = self._generate_warm_greeting()
+            person = step.get("target") or step.get("person") or target
+            if person and str(person).strip() and str(person).lower() not in ("sir", "user", "me", "none", ""):
+                p_clean = str(person).strip().capitalize()
+                greeting = f"Hello {p_clean}! Akash has told me wonderful things about you, sir. It is an absolute pleasure to meet you. Welcome!"
+            else:
+                greeting = self._generate_warm_greeting()
             return True, greeting
 
         elif action == "close_all_apps":

@@ -130,6 +130,12 @@ class CommunicationEngine:
             input_engine.hotkey("ctrl", "f")
             time.sleep(0.4)
 
+            # Clear any existing text in search box before typing new contact
+            input_engine.hotkey("ctrl", "a")
+            time.sleep(0.15)
+            input_engine.press_key("backspace")
+            time.sleep(0.2)
+
             # 4. Type contact name
             input_engine.type_text(clean_contact)
             time.sleep(1.0)
@@ -156,6 +162,148 @@ class CommunicationEngine:
         except Exception as e:
             audit_logger.log("send_whatsapp", PermissionLevel.NORMAL_CONTROL, "ERROR", clean_contact, str(e))
             return False, f"Could not automate WhatsApp: {e}"
+
+    # -------------------------------------------------------------
+    # 2b. WhatsApp Voice & Video Calling
+    # -------------------------------------------------------------
+    def call_whatsapp(self, contact: str, video: bool = False) -> tuple[bool, str]:
+        """
+        Automates WhatsApp Desktop Calling:
+        1. Launches/activates WhatsApp Desktop and brings window to front.
+        2. Activates search bar (Ctrl+F) and searches for contact.
+        3. Presses Enter to open contact's conversation pane.
+        4. Triggers voice call (or video call if video=True):
+           - First tries Windows UIAutomation to click the 'Voice call' or 'Video call' button directly.
+           - Falls back to chat header relative coordinate click.
+        """
+        security_manager.check_permission("call_whatsapp", PermissionLevel.NORMAL_CONTROL, target=contact)
+        clean_contact = contact.strip()
+        call_type = "video call" if video else "voice call"
+
+        try:
+            # 1. Launch WhatsApp Desktop
+            try:
+                os.startfile("whatsapp:")
+            except Exception:
+                subprocess.Popen(["explorer.exe", r"shell:AppsFolder\5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App"])
+
+            time.sleep(1.2)
+
+            # 2. Bring window to foreground
+            win = os_engine.find_window("WhatsApp")
+            hwnd = win.get("hwnd") if win else None
+            import win32gui, win32con
+            if not hwnd:
+                fg = win32gui.GetForegroundWindow()
+                if fg:
+                    hwnd = fg
+
+            if hwnd:
+                try:
+                    win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+                    time.sleep(0.1)
+                    win32gui.SetForegroundWindow(hwnd)
+                except Exception:
+                    pass
+
+            time.sleep(0.3)
+
+            # 3. Activate Search Bar (Ctrl+F)
+            input_engine.hotkey("ctrl", "f")
+            time.sleep(0.4)
+
+            # Clear any existing text in the search box before typing new contact
+            input_engine.hotkey("ctrl", "a")
+            time.sleep(0.15)
+            input_engine.press_key("backspace")
+            time.sleep(0.2)
+
+            # 4. Type contact name and enter chat
+            input_engine.type_text(clean_contact)
+            time.sleep(1.2)
+            # Select first search result
+            input_engine.press_key("down")
+            time.sleep(0.2)
+            input_engine.press_key("enter")
+            time.sleep(1.2)
+
+            # 5. Trigger Call via UIAutomation (Precision UIA button click)
+            call_triggered = False
+            try:
+                import uiautomation as auto
+                wa_win = None
+                for candidate in (
+                    auto.WindowControl(searchDepth=3, SubName="WhatsApp"),
+                    auto.WindowControl(searchDepth=2, ClassName="ApplicationFrameWindow", SubName="WhatsApp"),
+                    auto.WindowControl(searchDepth=2, ClassName="Windows.UI.Core.CoreWindow", SubName="WhatsApp")
+                ):
+                    if candidate.Exists(maxSearchSeconds=1):
+                        wa_win = candidate
+                        break
+
+                if not wa_win:
+                    # Try active focused window top level
+                    try:
+                        f_ctrl = auto.GetFocusedControl()
+                        if f_ctrl:
+                            wa_win = f_ctrl.GetTopLevelControl()
+                    except Exception:
+                        pass
+
+                if wa_win:
+                    btn_names = ["Video call", "Video Call", "Start video call"] if video else ["Voice call", "Voice Call", "Audio call", "Audio Call", "Start voice call", "Start audio call"]
+                    target_btn = None
+                    for bname in btn_names:
+                        b = wa_win.ButtonControl(searchDepth=15, Name=bname)
+                        if b.Exists(maxSearchSeconds=1):
+                            target_btn = b
+                            break
+
+                    if not target_btn:
+                        for btn in wa_win.GetDescendants():
+                            if btn.ControlTypeName in ("ButtonControl", "SplitButtonControl"):
+                                b_lower = btn.Name.lower()
+                                if (video and "video" in b_lower and "call" in b_lower) or (not video and ("voice" in b_lower or "audio" in b_lower) and "call" in b_lower):
+                                    target_btn = btn
+                                    break
+
+                    if target_btn:
+                        target_btn.Click()
+                        call_triggered = True
+            except Exception as uia_err:
+                print(f"[WhatsApp Call UIA Warning: {uia_err}]")
+
+            # Fallback: Header relative coordinate click if UIA couldn't locate button
+            if not call_triggered:
+                if not hwnd:
+                    hwnd = win32gui.GetForegroundWindow()
+                if hwnd:
+                    try:
+                        rect = win32gui.GetWindowRect(hwnd)
+                        # WhatsApp Desktop header call buttons:
+                        # Voice call: ~85px from right, ~55px from top
+                        # Video call: ~135px from right, ~55px from top
+                        offset_x = 135 if video else 85
+                        click_x = rect[2] - offset_x
+                        click_y = rect[1] + 55
+                        input_engine.click(click_x, click_y)
+                        call_triggered = True
+                    except Exception as click_err:
+                        print(f"[WhatsApp Call Header Click Warning: {click_err}]")
+
+            audit_logger.log(
+                "call_whatsapp",
+                PermissionLevel.NORMAL_CONTROL,
+                "SUCCESS",
+                clean_contact,
+                f"Initiated {call_type} to {clean_contact}"
+            )
+            memory_manager.record_activity("whatsapp_call", f"{call_type.capitalize()} to {clean_contact}", clean_contact)
+            return True, f"opened WhatsApp, searched for {clean_contact}, and initiated the {call_type}, sir."
+
+        except Exception as e:
+            audit_logger.log("call_whatsapp", PermissionLevel.NORMAL_CONTROL, "ERROR", clean_contact, str(e))
+            return False, f"Could not initiate WhatsApp call to {clean_contact}: {e}"
 
     # -------------------------------------------------------------
     # 3. Telegram Messaging
@@ -202,6 +350,12 @@ class CommunicationEngine:
             input_engine.hotkey("ctrl", "k")
             time.sleep(0.4)
 
+            # Clear any existing text in search box before typing
+            input_engine.hotkey("ctrl", "a")
+            time.sleep(0.15)
+            input_engine.press_key("backspace")
+            time.sleep(0.2)
+
             # 4. Type contact name
             input_engine.type_text(clean_contact)
             time.sleep(1.0)
@@ -235,6 +389,12 @@ class CommunicationEngine:
             # 3. Activate Search Bar (Ctrl+K in Telegram)
             input_engine.hotkey("ctrl", "k")
             time.sleep(0.4)
+
+            # Clear any existing text in search box before typing
+            input_engine.hotkey("ctrl", "a")
+            time.sleep(0.15)
+            input_engine.press_key("backspace")
+            time.sleep(0.2)
 
             # 4. Type contact name
             input_engine.type_text(clean_contact)

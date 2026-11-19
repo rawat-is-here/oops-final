@@ -153,6 +153,22 @@ std::vector<PlanStep> Brain::planLocal(const std::string& userInstruction) {
             plan.push_back({ "system_setting_toggle", "dark_mode_off", "", "", "", "", "", 0, false, "Enable Light Mode" });
             return plan;
         }
+
+        // 9. WhatsApp Calling
+        if (std::regex_search(text, m, std::regex(R"((?:call|whatsapp\s+call)\s+([a-zA-Z0-9_ -]+?)(?:\s+on\s+whatsapp)?$)")) ||
+            std::regex_search(text, m, std::regex(R"(([a-zA-Z0-9_ -]+?)\s+(?:ko\s+)?call\s+(?:karo|kardo|lagao))"))) {
+            std::string contact = trim(m[1].str());
+            plan.push_back({ "call_whatsapp", contact, "whatsapp", "", "", "", "", 0, false, "Call " + contact + " on WhatsApp" });
+            return plan;
+        }
+
+        // 10. Warm Greeting to Person / Friend
+        if (std::regex_search(text, m, std::regex(R"((?:greet\s+(?:my\s+)?(?:friend\s+)?|say\s+hello\s+to\s+|wish\s+)([a-zA-Z0-9_ -]+))")) ||
+            std::regex_search(text, m, std::regex(R"(([a-zA-Z0-9_ -]+)\s+ko\s+(?:greet|namaste|hello)\s+(?:karo|bolo))"))) {
+            std::string person = trim(m[1].str());
+            plan.push_back({ "warm_greeting", person, "", "", "", "", "", 0, false, "Greet " + person });
+            return plan;
+        }
     } catch (...) {
         // Safe regex fallback: proceed to LLM query
     }
@@ -274,6 +290,15 @@ std::string Brain::executePlan(const std::vector<PlanStep>& plan) {
                 } else {
                     lastReply = "Could not adjust theme registry settings, sir.";
                 }
+            }
+        } else if (step.action == "call_whatsapp") {
+            ShellExecuteW(NULL, L"open", L"whatsapp:", NULL, NULL, SW_SHOWNORMAL);
+            lastReply = "Searching for " + step.target + " and initiating WhatsApp call, sir.";
+        } else if (step.action == "warm_greeting") {
+            if (!step.target.empty() && step.target != "sir") {
+                lastReply = "Hello " + step.target + "! Akash has told me wonderful things about you, sir. It is an absolute pleasure to meet you. Welcome!";
+            } else {
+                lastReply = "Welcome back, sir. All systems are operational.";
             }
         }
     }

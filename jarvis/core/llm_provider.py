@@ -230,7 +230,8 @@ class LLMManager:
             "Rules for Planning:\n"
             "1. Factual Questions, Knowledge, Trivia & Chit-Chat: If the user asks a question, requests facts, explanations, or trivia (e.g. 'tell me which is the most expensive pokemon card', 'who is the president', 'what is quantum computing', 'how does an engine work'), return [] (empty array). R-CHER will directly answer using internal knowledge without opening a browser.\n"
             "2. Browser Search: ONLY return 'browser_search' when the user explicitly instructs to search the web, Google, YouTube, Amazon, etc. (e.g. 'search google for...', 'search youtube for...', 'google ...', 'open chrome and search for...').\n"
-            "3. System & App Actuation: Map commands controlling apps, windows, folders, audio, files, and weather to their respective actions.\n\n"
+            "3. System & App Actuation: Map commands controlling apps, windows, folders, audio, files, and weather to their respective actions. Only open an application when the user explicitly asks to open/launch it (e.g. 'open whatsapp', 'launch chrome').\n"
+            "4. Communication & Messaging Guardrails: ONLY generate 'send_whatsapp', 'send_telegram', or 'draft_email' when the user EXPLICITLY instructs to send a message or email (e.g. 'message Manas on WhatsApp', 'WhatsApp Manas hi', 'send email to Tejas'). NEVER use 'send_whatsapp' for spoken verbal greetings, wishes, or introductions (e.g. 'Greet my friend Manas', 'say hello to Rahul', 'wish Manas happy birthday'). For spoken verbal greetings, return: [{\"action\": \"warm_greeting\", \"target\": \"<person_name>\"}] so R-CHER greets them out loud with its voice!\n\n"
             "Available Actions:\n"
             "[\n"
             "  {\"action\": \"audio_mute\"},\n"
@@ -240,6 +241,7 @@ class LLMManager:
             "  {\"action\": \"media_control\", \"command\": \"play|pause|next|previous\"},\n"
             "  {\"action\": \"draft_email\", \"recipient\": \"<email_or_name>\", \"subject\": \"<subject>\", \"body\": \"<body>\"},\n"
             "  {\"action\": \"send_whatsapp\", \"contact\": \"<name>\", \"message\": \"<message_text>\", \"auto_send\": false},\n"
+            "  {\"action\": \"call_whatsapp\", \"contact\": \"<name>\", \"video\": false},\n"
             "  {\"action\": \"send_telegram\", \"contact\": \"<name>\", \"message\": \"<message_text>\", \"auto_send\": false},\n"
             "  {\"action\": \"open_app\", \"target\": \"<app_name>\"},\n"
             "  {\"action\": \"close_app\", \"target\": \"<app_name>\"},\n"
@@ -433,6 +435,18 @@ class LLMManager:
             "Example 32 (Power Scheme):\n"
             "Instruction: \"set power plan to high performance\" or \"battery saver mode\"\n"
             "[{\"action\": \"set_power_plan\", \"plan\": \"high_performance\"}]\n\n"
+            "Example 33 (WhatsApp Voice Call):\n"
+            "Instruction: \"call Manas\" or \"call Manas on whatsapp\" or \"whatsapp call Manas\" or \"Manas ko call karo\"\n"
+            "[{\"action\": \"call_whatsapp\", \"contact\": \"Manas\", \"video\": false}]\n\n"
+            "Example 34 (WhatsApp Video Call):\n"
+            "Instruction: \"video call Manas\" or \"make a video call to Manas on whatsapp\" or \"Manas ko video call lagao\"\n"
+            "[{\"action\": \"call_whatsapp\", \"contact\": \"Manas\", \"video\": true}]\n\n"
+            "Example 35 (Verbal Greeting to Friend/Guest):\n"
+            "Instruction: \"Greet my friend Manas\" or \"say hello to Manas\" or \"Manas ko greet karo\"\n"
+            "[{\"action\": \"warm_greeting\", \"target\": \"Manas\"}]\n\n"
+            "Example 36 (Verbal Wishes/Birthday):\n"
+            "Instruction: \"Wish Rahul a happy birthday\"\n"
+            "[{\"action\": \"warm_greeting\", \"target\": \"Rahul\"}]\n\n"
             "CRITICAL: Fully support English, English-India, and Hinglish (Hindi spoken in Roman English alphabet). Always output a valid JSON array for the current instruction, even when prior conversation turns are shown for context. Do NOT generate conversational sentences.\n"
         )
 
@@ -468,7 +482,8 @@ class LLMManager:
             valid_actions = {
                 "play_media", "media_control",
                 "audio_mute", "audio_unmute", "audio_set_volume",
-                "draft_email", "send_whatsapp", "send_telegram",
+                "warm_greeting",
+                "draft_email", "send_whatsapp", "call_whatsapp", "whatsapp_call", "send_telegram",
                 "open_app", "close_app", "close_all_apps", "close_unnecessary_apps",
                 "switch_app", "minimize_app", "maximize_app",
                 "browser_open_url", "browser_search", "browser_switch_tab", "browser_close_tab",
