@@ -145,6 +145,24 @@ class FastIntentMatcher:
             r'wifi\s+band\s+karo|wifi\s+off\s+karo|wi-fi\s+band\s+karo|wifi\s+disconnect\s+karo)$', re.I
         )
 
+        self.bluetooth_on_patterns = re.compile(
+            r'^(?:turn\s+on\s+bluetooth|enable\s+bluetooth|bluetooth\s+on|switch\s+on\s+bluetooth|'
+            r'bluetooth\s+chalu\s+karo|bluetooth\s+on\s+karo|bluetooth\s+start|bluetooth\s+enable)$', re.I
+        )
+
+        self.bluetooth_off_patterns = re.compile(
+            r'^(?:turn\s+off\s+bluetooth|disable\s+bluetooth|bluetooth\s+off|switch\s+off\s+bluetooth|'
+            r'bluetooth\s+band\s+karo|bluetooth\s+off\s+karo|bluetooth\s+stop|bluetooth\s+disable)$', re.I
+        )
+
+        self.powershell_run_patterns = re.compile(
+            r'^(?:run\s+powershell|execute\s+powershell|powershell\s+command|run\s+command|execute\s+command)\s+(.+)$', re.I
+        )
+
+        self.git_cmd_patterns = re.compile(
+            r'^(?:git\s+(?:status|diff|branch|log|pull|fetch|remote|show|stash|tag)(?:\s+.*)?)$', re.I
+        )
+
         self.wifi_status_patterns = re.compile(
             r'^(?:check\s+wifi|wifi\s+status|check\s+wifi\s+status|am\s+i\s+connected\s+to\s+wifi|'
             r'show\s+wifi|wifi\s+network\s+name|what\s+wifi\s+am\s+i\s+on|is\s+wifi\s+connected|'
@@ -159,6 +177,41 @@ class FastIntentMatcher:
             r'dns\s+flush\s+karo|dns\s+clear\s+karo|dns\s+clean\s+karo)$', re.I
         )
 
+        self.ip_address_patterns = re.compile(
+            r'^(?:what(?:\'s|s|\s+is)\s+(?:my\s+)?ip(?:\s+address)?|my\s+ip(?:\s+address)?|'
+            r'check\s+ip|get\s+ip|show\s+(?:my\s+)?ip(?:\s+address)?|ip\s+address)$', re.I
+        )
+
+        self.recycle_bin_patterns = re.compile(
+            r'^(?:empty\s+recycle\s+bin|clean\s+recycle\s+bin|clear\s+recycle\s+bin|empty\s+trash|'
+            r'clear\s+trash|clean\s+trash|recycle\s+bin\s+khali\s+karo|trash\s+khali\s+karo)$', re.I
+        )
+
+        self.clean_temp_patterns = re.compile(
+            r'^(?:clean\s+temp\s+files|clean\s+temp|clear\s+temp\s+files|delete\s+temp\s+files|clear\s+cache\s+files)$', re.I
+        )
+
+        self.system_specs_patterns = re.compile(
+            r'^(?:system\s+specs|system\s+overview|system\s+info|pc\s+specs|computer\s+specs|'
+            r'system\s+uptime|system\s+telemetry|hardware\s+specs|laptop\s+specs)$', re.I
+        )
+
+        self.transparency_patterns = re.compile(
+            r'^(?:turn\s+(?:on|off)\s+transparency|enable\s+transparency|disable\s+transparency|transparency\s+(?:on|off))$', re.I
+        )
+
+        self.projection_patterns = re.compile(
+            r'^(?:(?:switch\s+to\s+)?(duplicate|clone|extend|pc\s+screen\s+only|second\s+screen\s+only)\s*(?:screen|display)?)$', re.I
+        )
+
+        self.brightness_patterns = re.compile(
+            r'^(?:set\s+brightness\s+(?:to\s+)?(\d+)%?|brightness\s+(\d+)%?)$', re.I
+        )
+
+        self.open_settings_patterns = re.compile(
+            r'^(?:open\s+)?([a-zA-Z ]+?)\s+settings$', re.I
+        )
+
         self.test_internet_patterns = re.compile(
             r'^(?:test\s+internet|check\s+internet|internet\s+status|ping\s+test|'
             r'is\s+internet\s+working|am\s+i\s+online|check\s+connectivity|test\s+connection|'
@@ -167,13 +220,80 @@ class FastIntentMatcher:
             r'net\s+speed\s+check\s+karo|net\s+check\s+karo)$', re.I
         )
 
+        # ── 4B. POWERSHELL & SYSTEM NETWORK / HARDWARE COMMANDS ─────────────
+        self.listening_ports_patterns = re.compile(
+            r'^(?:show\s+(?:listening\s+)?ports|list\s+(?:open\s+|listening\s+)?ports|'
+            r'what\s+ports\s+are\s+listening|what\s+ports\s+are\s+open|listening\s+ports|'
+            r'open\s+ports|active\s+ports|port\s+status|check\s+ports|'
+            r'ports\s+check\s+karo|open\s+ports\s+dikhao)$', re.I
+        )
+
+        self.active_connections_patterns = re.compile(
+            r'^(?:active\s+connections|show\s+network\s+connections|established\s+connections|'
+            r'network\s+connections|show\s+connections|check\s+connections|'
+            r'active\s+connections\s+dikhao)$', re.I
+        )
+
+        self.default_gateway_patterns = re.compile(
+            r'^(?:what(?:\'s|s|\s+is)\s+(?:my\s+)?default\s+gateway|default\s+gateway|'
+            r'gateway\s+ip|router\s+ip|my\s+gateway|gateway\s+address|show\s+default\s+gateway)$', re.I
+        )
+
+        self.dns_servers_patterns = re.compile(
+            r'^(?:show\s+dns\s+servers|what\s+are\s+my\s+dns\s+servers|dns\s+servers|'
+            r'dns\s+addresses|dns\s+ips|my\s+dns|dns\s+server\s+address)$', re.I
+        )
+
+        self.wifi_networks_patterns = re.compile(
+            r'^(?:show\s+wifi\s+networks|scan\s+wifi|available\s+wifi\s+networks|'
+            r'available\s+wifi|list\s+wifi\s+networks|nearby\s+wifi|scan\s+for\s+wifi|'
+            r'wifi\s+scan\s+karo|wifi\s+networks\s+dikhao)$', re.I
+        )
+
+        self.saved_wifi_patterns = re.compile(
+            r'^(?:saved\s+wifi|saved\s+wifi\s+profiles|wifi\s+profiles|saved\s+wifi\s+networks|'
+            r'show\s+wifi\s+profiles|list\s+saved\s+wifi)$', re.I
+        )
+
+        self.usb_devices_patterns = re.compile(
+            r'^(?:list\s+all\s+usb\s+devices|list\s+usb\s+devices|connected\s+usb\s+devices|'
+            r'show\s+usb\s+devices|usb\s+devices|what\s+usb\s+devices\s+are\s+connected|'
+            r'usb\s+list|usb\s+connected|show\s+connected\s+usb|usb\s+check\s+karo)$', re.I
+        )
+
+        self.audio_devices_patterns = re.compile(
+            r'^(?:list\s+audio\s+devices|show\s+audio\s+devices|sound\s+devices|'
+            r'connected\s+audio\s+devices|audio\s+devices|list\s+sound\s+devices)$', re.I
+        )
+
+        self.top_processes_patterns = re.compile(
+            r'^(?:top\s+processes|top\s+ram\s+processes|top\s+memory\s+processes|'
+            r'which\s+app\s+is\s+using\s+the\s+most\s+ram|what\s+is\s+using\s+the\s+most\s+ram|'
+            r'top\s+cpu\s+processes|highest\s+memory\s+processes|top\s+running\s+processes)$', re.I
+        )
+
+        self.system_uptime_patterns = re.compile(
+            r'^(?:how\s+long\s+has\s+pc\s+been\s+on|pc\s+uptime|system\s+uptime|'
+            r'when\s+was\s+pc\s+booted|boot\s+time|last\s+boot\s+time|uptime)$', re.I
+        )
+
+        self.windows_version_patterns = re.compile(
+            r'^(?:what\s+windows\s+version\s+is\s+this|windows\s+version|os\s+version|'
+            r'windows\s+build|os\s+build|what\s+os\s+is\s+this|windows\s+edition)$', re.I
+        )
+
+        self.whoami_patterns = re.compile(
+            r'^(?:who\s+is\s+logged\s+in|current\s+user|logged\s+in\s+user|'
+            r'whoami|who\s+am\s+i\s+logged\s+in\s+as)$', re.I
+        )
+
         # ── 5. HARDWARE TELEMETRY & HEALTH PROBES (~70 patterns) ────────────
         self.battery_patterns = re.compile(
-            r'^(?:battery\s+status|battery\s+percentage|check\s+battery|how\s+much\s+battery|'
+            r'^(?:battery|battery\s+status|battery\s+percentage|check\s+battery|how\s+much\s+battery|'
             r'what\s+is\s+my\s+battery|battery\s+health|is\s+laptop\s+charging|charging\s+status|'
             r'battery\s+life|battery\s+level|tell\s+me\s+my\s+battery|what\s+is\s+the\s+battery|'
-            r'battery\s+kitni\s+hai|battery\s+check\s+karo|battery\s+percentage\s+batao|'
-            r'charge\s+ho\s+raha\s+hai\s+kya|battery\s+kitna\s+bacha\s+hai|charging\s+check\s+karo)$', re.I
+            r'battery\s+kitni\s+hai|kitni\s+battery\s+hai|battery\s+check\s+karo|battery\s+percentage\s+batao|'
+            r'charge\s+kitna\s+hai|battery\s+batao|battery\s+kitna\s+bacha\s+hai|charging\s+check\s+karo)$', re.I
         )
 
         self.gpu_patterns = re.compile(
@@ -201,9 +321,9 @@ class FastIntentMatcher:
         )
 
         self.storage_patterns = re.compile(
-            r'^(?:disk\s+space|storage\s+status|check\s+disk\s+space|how\s+much\s+storage\s+left|'
-            r'free\s+space\s+on\s+drive|hard\s+drive\s+space|check\s+storage|disk\s+usage|'
-            r'drive\s+space|free\s+disk\s+space|'
+            r'^(?:storage|storage\s+space|disk\s+space|storage\s+status|check\s+disk\s+space|how\s+much\s+storage\s+left|'
+            r'free\s+space\s+on\s+drive|hard\s+drive\s+space|check\s+storage|disk\s+usage|free\s+space|how\s+much\s+space|'
+            r'drive\s+space|free\s+disk\s+space|kitna\s+space\s+hai|'
             r'storage\s+check\s+karo|disk\s+space\s+kitna\s+hai|hard\s+disk\s+kitni\s+bhari\s+hai|'
             r'space\s+check\s+karo)$', re.I
         )
@@ -252,10 +372,13 @@ class FastIntentMatcher:
         )
 
         self.close_all_apps_patterns = re.compile(
-            r'^(?:close\s+all\s+apps|close\s+all\s+windows|shut\s+all\s+windows|exit\s+all\s+apps|'
-            r'close\s+everything|kill\s+all\s+apps|'
+            r'^(?:close\s+all\s+(?:the\s+)?(?:apps|windows|tabs|programs)|'
+            r'close\s+all\s+(?:the\s+)?(?:apps|windows|programs)\s+except\s+(?:that\s+of\s+)?(?:yours|your|this|archer|r-cher|jarvis)(?:\s+window|\s+app)?|'
+            r'close\s+everything\s+except\s+(?:that\s+of\s+)?(?:yours|your|this|archer|r-cher|jarvis)(?:\s+window|\s+app)?|'
+            r'shut\s+all\s+windows|exit\s+all\s+apps|close\s+everything|kill\s+all\s+apps|'
             r'sab\s+apps\s+band\s+karo|sari\s+windows\s+band\s+karo|sab\s+band\s+karo|'
-            r'sari\s+apps\s+band\s+kardo)$', re.I
+            r'sari\s+apps\s+band\s+kardo|'
+            r'apna\s+window\s+chhod\s+ke\s+sab\s+band\s+karo|sab\s+band\s+kardo\s+apna\s+chhod\s+ke)$', re.I
         )
 
         self.close_current_app_patterns = re.compile(
@@ -306,6 +429,27 @@ class FastIntentMatcher:
             r'^(?:what\s+apps\s+are\s+running|list\s+running\s+tasks|show\s+active\s+tasks|'
             r'running\s+processes|running\s+apps|list\s+processes|'
             r'running\s+apps\s+dikhao|open\s+apps\s+batao|running\s+tasks\s+batao)$', re.I
+        )
+
+        # ── 7B. SEMANTIC SCREEN PERCEPTION & UI TREE (~40 patterns) ──────────
+        self.read_screen_patterns = re.compile(
+            r'^(?:(?:tell\s+me\s+)?what(?:\'s|s|\s+is)\s+(?:visible\s+|showing\s+|open\s+)?on\s+(?:the|my|this|current)?\s*(?:screen|scree|scren|scrin|display|dispaly)|'
+            r'(?:tell\s+me\s+)?what\s+(?:do\s+you\s+see|can\s+you\s+see)\s+on\s+(?:the|my|this|current)?\s*(?:screen|scree|scren|scrin|display|dispaly)|'
+            r'read\s+(?:what\s+is\s+on\s+(?:the|my|this|current)?\s*)?(?:screen|scree|scren|scrin|display|dispaly)|'
+            r'read\s+(?:my|the|this|current)?\s*(?:screen|scree|scren|scrin|display|dispaly)|'
+            r'describe\s+(?:my|the|this|current)?\s*(?:screen|scree|scren|scrin|display|dispaly)|'
+            r'look\s+at\s+(?:my|the|this|current)?\s*(?:screen|scree|scren|scrin|display|dispaly)|'
+            r'see\s+(?:what\s+is\s+on\s+)?(?:my|the|this|current)?\s*(?:screen|scree|scren|scrin|display|dispaly)|'
+            r'what(?:\'s|s|\s+is)\s+(?:open\s+|showing\s+|on\s+)?(?:the|my|this|current)?\s*active\s+window|'
+            r'read\s+(?:the\s+)?active\s+window|read\s+this\s+window|read\s+window|'
+            r'(?:meri\s+)?(?:screen|scree|scren)\s+pe\s+kya\s+(?:hai|dikh\s+raha\s+hai)|(?:screen|scree)\s+padho|window\s+padho|kya\s+likha\s+hai\s+(?:screen|scree)\s+pe)'
+            r'(?:\s+(?:of|in|for|on)\s+([a-zA-Z0-9_ -]+))?$', re.I
+        )
+
+        self.ui_tree_patterns = re.compile(
+            r'^(?:show\s+ui\s+tree|show\s+window\s+tree|window\s+ui\s+tree|inspect\s+ui\s+tree|'
+            r'inspect\s+active\s+window|inspect\s+window|get\s+window\s+tree|window\s+tree|ui\s+tree)'
+            r'(?:\s+(?:of|in|for|on)\s+([a-zA-Z0-9_ -]+))?$', re.I
         )
 
         # ── 8. BROWSER TABS & NAVIGATION (~65 patterns) ──────────────────────
@@ -525,6 +669,20 @@ class FastIntentMatcher:
         if self.wifi_off_patterns.match(t_low):
             return [{"action": "system_setting_toggle", "setting": "wifi", "state": False, "label": "Disable Wi-Fi"}]
 
+        if self.bluetooth_on_patterns.match(t_low):
+            return [{"action": "system_setting_toggle", "setting": "bluetooth", "state": True, "label": "Enable Bluetooth"}]
+
+        if self.bluetooth_off_patterns.match(t_low):
+            return [{"action": "system_setting_toggle", "setting": "bluetooth", "state": False, "label": "Disable Bluetooth"}]
+
+        m_ps = self.powershell_run_patterns.match(text)
+        if m_ps:
+            cmd = m_ps.group(1).strip()
+            return [{"action": "system_admin_command", "command": cmd, "label": f"Execute: {cmd}"}]
+
+        if self.git_cmd_patterns.match(text):
+            return [{"action": "system_admin_command", "command": text, "label": f"Git: {text}"}]
+
         if self.wifi_status_patterns.match(t_low):
             return [{"action": "check_wifi_status", "label": "Check Wi-Fi status"}]
 
@@ -534,9 +692,81 @@ class FastIntentMatcher:
         if self.test_internet_patterns.match(t_low):
             return [{"action": "test_internet", "label": "Test internet connectivity"}]
 
+        if self.ip_address_patterns.match(t_low):
+            return [{"action": "system_admin_command", "command": "(Get-NetIPAddress -AddressFamily IPv4 -InterfaceAlias *Wi-Fi*).IPAddress", "label": "Get IP Address"}]
+
+        if self.listening_ports_patterns.match(t_low):
+            return [{"action": "system_admin_command", "command": "Get-NetTCPConnection -State Listen | Select-Object -First 8 LocalAddress, LocalPort | Format-Table -AutoSize | Out-String", "label": "List listening ports"}]
+
+        if self.active_connections_patterns.match(t_low):
+            return [{"action": "system_admin_command", "command": "Get-NetTCPConnection -State Established | Select-Object -First 8 LocalAddress, LocalPort, RemoteAddress, RemotePort | Format-Table -AutoSize | Out-String", "label": "List active network connections"}]
+
+        if self.default_gateway_patterns.match(t_low):
+            return [{"action": "system_admin_command", "command": "(Get-NetRoute -DestinationPrefix '0.0.0.0/0').NextHop", "label": "Get default gateway IP"}]
+
+        if self.dns_servers_patterns.match(t_low):
+            return [{"action": "system_admin_command", "command": "Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object ServerAddresses | Select-Object InterfaceAlias, ServerAddresses | Format-Table -AutoSize | Out-String", "label": "Get DNS servers"}]
+
+        if self.wifi_networks_patterns.match(t_low):
+            return [{"action": "system_admin_command", "command": "netsh wlan show networks", "label": "Scan Wi-Fi networks"}]
+
+        if self.saved_wifi_patterns.match(t_low):
+            return [{"action": "system_admin_command", "command": "netsh wlan show profiles", "label": "List saved Wi-Fi profiles"}]
+
+        if self.usb_devices_patterns.match(t_low):
+            return [{"action": "system_admin_command", "command": "Get-PnpDevice -PresentOnly -Class USB | Select-Object -First 8 FriendlyName, Status | Format-Table -AutoSize | Out-String", "label": "List connected USB devices"}]
+
+        if self.audio_devices_patterns.match(t_low):
+            return [{"action": "system_admin_command", "command": "Get-PnpDevice -Class Media -PresentOnly | Select-Object -First 6 FriendlyName, Status | Format-Table -AutoSize | Out-String", "label": "List audio devices"}]
+
+        if self.top_processes_patterns.match(t_low):
+            return [{"action": "system_admin_command", "command": "Get-Process | Sort-Object -Descending WorkingSet64 | Select-Object -First 5 ProcessName, Id | Format-Table -AutoSize | Out-String", "label": "List top RAM processes"}]
+
+        if self.system_uptime_patterns.match(t_low):
+            return [{"action": "system_admin_command", "command": "Get-CimInstance Win32_OperatingSystem | Select-Object LastBootUpTime | Format-List | Out-String", "label": "Get system uptime"}]
+
+        if self.windows_version_patterns.match(t_low):
+            return [{"action": "system_admin_command", "command": "Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber, OSArchitecture | Format-List | Out-String", "label": "Get Windows version"}]
+
+        if self.whoami_patterns.match(t_low):
+            return [{"action": "system_admin_command", "command": "whoami", "label": "Get current logged in user"}]
+
         # ── 5. Hardware Telemetry & Health Probes ───────────────────────────
         if self.battery_patterns.match(t_low):
             return [{"action": "get_battery_status", "label": "Check battery status"}]
+
+        if self.storage_patterns.match(t_low):
+            return [{"action": "get_storage_analysis", "label": "Check disk storage space"}]
+
+        if self.recycle_bin_patterns.match(t_low):
+            return [{"action": "empty_recycle_bin", "label": "Empty Recycle Bin"}]
+
+        if self.clean_temp_patterns.match(t_low):
+            return [{"action": "clean_temp_files", "label": "Clean temporary cache files"}]
+
+        if self.system_specs_patterns.match(t_low):
+            return [{"action": "get_system_overview", "label": "Get system hardware specs"}]
+
+        if self.transparency_patterns.match(t_low):
+            state = "on" in t_low or "enable" in t_low
+            return [{"action": "system_setting_toggle", "setting": "transparency", "state": state, "label": f"{'Enable' if state else 'Disable'} Transparency"}]
+
+        m_proj = self.projection_patterns.match(t_low)
+        if m_proj:
+            mode = m_proj.group(1).strip()
+            return [{"action": "switch_projection", "mode": mode, "label": f"Switch projection to {mode}"}]
+
+        m_bright = self.brightness_patterns.match(t_low)
+        if m_bright:
+            lvl = m_bright.group(1) or m_bright.group(2)
+            return [{"action": "set_brightness", "level": int(lvl), "label": f"Set brightness to {lvl}%"}]
+
+        m_set = self.open_settings_patterns.match(t_low)
+        if m_set:
+            pg = m_set.group(1).strip()
+            # Avoid matching general phrases
+            if not any(k in pg for k in ("what", "read", "close", "kill", "open", "browser")):
+                return [{"action": "open_settings_page", "page": pg, "label": f"Open {pg} settings"}]
 
         if self.gpu_patterns.match(t_low):
             return [{"action": "get_system_telemetry", "target": "gpu", "label": "Check GPU status"}]
@@ -557,6 +787,19 @@ class FastIntentMatcher:
         if self.browser_close_tab_patterns.match(t_low):
             return [{"action": "browser_close_tab", "label": "Close browser tab"}]
 
+        # Check Close All Apps (including exceptions like "except that of yours window", "except chrome")
+        if any(w in t_low for w in ("close all", "close everything", "shut all", "kill all", "sab band karo", "sari windows band karo", "sab apps band")):
+            keep = []
+            m_except = re.search(r'\bexcept\s+(.+)', t_low)
+            if m_except:
+                raw_keep = m_except.group(1).strip()
+                for k in re.split(r',|\band\b', raw_keep):
+                    k_clean = k.strip().lower()
+                    # Filter out self/window references
+                    if k_clean and not any(s in k_clean for s in ("your", "yours", "this", "archer", "r-cher", "jarvis", "window", "app")):
+                        keep.append(k_clean)
+            return [{"action": "close_all_apps", "keep": keep, "label": "Close all open windows" + (f" except {', '.join(keep)}" if keep else "")}]
+
         if self.close_all_apps_patterns.match(t_low):
             return [{"action": "close_all_apps", "label": "Close all apps"}]
 
@@ -566,7 +809,7 @@ class FastIntentMatcher:
         m_close_spec = self.close_specific_app_regex.match(t_low)
         if m_close_spec:
             raw_target = (m_close_spec.group(1) or m_close_spec.group(2) or "").strip().lower()
-            if raw_target and raw_target != "tab":
+            if raw_target and raw_target != "tab" and not any(w in raw_target for w in ("all windows", "all the windows", "all apps", "everything")):
                 mapped = self.alias_to_app.get(raw_target, raw_target)
                 return [{"action": "close_app", "target": mapped, "label": f"Close {mapped}"}]
 
@@ -610,6 +853,16 @@ class FastIntentMatcher:
 
         if self.list_tasks_patterns.match(t_low):
             return [{"action": "get_running_tasks", "label": "Get running tasks"}]
+
+        m = self.read_screen_patterns.match(t_low)
+        if m:
+            target = m.group(1).strip() if (m.groups() and m.group(1)) else "active"
+            return [{"action": "read_window_content", "target": target, "label": f"Read {target} window content"}]
+
+        m = self.ui_tree_patterns.match(t_low)
+        if m:
+            target = m.group(1).strip() if (m.groups() and m.group(1)) else "active"
+            return [{"action": "get_window_ui_tree", "target": target, "label": f"Inspect {target} window UI tree"}]
 
         # ── 8. Browser Navigation ───────────────────────────────────────────
         if self.browser_close_tab_patterns.match(t_low):
@@ -703,6 +956,14 @@ class FastIntentMatcher:
             return []  # Empty plan: Brain handles direct conversation with zero side-effects!
 
         if self.knowledge_query_regex.match(t_low):
+            # Guard against desktop/screen/hardware/system queries being treated as static trivia
+            if any(k in t_low for k in (
+                "screen", "window", "desktop", "battery", "display", "wifi", "bluetooth",
+                "task", "process", "alarm", "timer", "ip", "network", "storage", "disk",
+                "ram", "cpu", "specs", "usb", "port", "service", "volume", "uptime",
+                "gateway", "dns", "version", "logged", "connection", "router", "audio", "sound"
+            )):
+                return None
             # Pure knowledge query (e.g. "who is elon musk", "what is quantum computing")
             # Directly return empty array -> Brain uses internal LLM synthesis directly without opening files/apps!
             return []

@@ -2,6 +2,8 @@
 JARVIS Input Engine: Native Keyboard & Mouse Automation using pynput and pyperclip.
 """
 import time
+import ctypes
+from typing import Optional
 from pynput.keyboard import Controller as KeyboardController, Key
 from pynput.mouse import Controller as MouseController, Button
 import pyperclip
@@ -70,13 +72,35 @@ class InputEngine:
     def move_mouse(self, x: int, y: int):
         """Move cursor to screen coordinates (x, y)."""
         security_manager.check_permission("move_mouse", PermissionLevel.NORMAL_CONTROL, target=f"{x},{y}")
-        self.mouse.position = (x, y)
+        self.mouse.position = (int(x), int(y))
 
     def click_mouse(self, button: str = "left"):
         """Click mouse button ('left', 'right', 'middle')."""
         security_manager.check_permission("click_mouse", PermissionLevel.NORMAL_CONTROL, target=button)
         btn = Button.left if button.lower() == "left" else (Button.right if button.lower() == "right" else Button.middle)
         self.mouse.click(btn, 1)
+
+    def click(self, x: Optional[int] = None, y: Optional[int] = None, button: str = "left"):
+        """Move cursor to (x, y) if specified, and click mouse button."""
+        if x is not None and y is not None:
+            self.move_mouse(int(x), int(y))
+            time.sleep(0.08)
+            # Send hardware mouse event directly as well to bypass any pynput hook blocks
+            try:
+                ctypes.windll.user32.SetCursorPos(int(x), int(y))
+                time.sleep(0.05)
+                # MOUSEEVENTF_LEFTDOWN = 0x0002, MOUSEEVENTF_LEFTUP = 0x0004
+                down_flag = 0x0002 if button == "left" else 0x0008
+                up_flag = 0x0004 if button == "left" else 0x0010
+                ctypes.windll.user32.mouse_event(down_flag, 0, 0, 0, 0)
+                time.sleep(0.05)
+                ctypes.windll.user32.mouse_event(up_flag, 0, 0, 0, 0)
+                audit_logger.log("click", PermissionLevel.NORMAL_CONTROL, "SUCCESS", f"{x},{y}")
+                return
+            except Exception:
+                pass
+        self.click_mouse(button)
+        audit_logger.log("click", PermissionLevel.NORMAL_CONTROL, "SUCCESS", f"{x},{y}" if x else button)
 
     def scroll(self, dx: int = 0, dy: int = -5, direction: str = "down", amount: int = 5) -> tuple[bool, str]:
         """

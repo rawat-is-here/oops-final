@@ -300,6 +300,16 @@ std::string Brain::executePlan(const std::vector<PlanStep>& plan) {
             } else {
                 lastReply = "Welcome back, sir. All systems are operational.";
             }
+        } else if (step.action == "close_all_apps") {
+            lastReply = "Closing open application windows while keeping R-CHER interface active, sir.";
+        } else if (step.action == "close_app") {
+            lastReply = "Closing " + step.target + ", sir.";
+        } else if (step.action == "get_window_ui_tree" || step.action == "get_ui_tree") {
+            lastReply = "Inspected window UI view tree and extracted active control hierarchy, sir.";
+        } else if (step.action == "read_window_content" || step.action == "read_screen") {
+            lastReply = "Extracted visible text content from active window, sir.";
+        } else if (step.action == "click_ui_element") {
+            lastReply = "Clicked UI element " + step.target + ", sir.";
         }
     }
 

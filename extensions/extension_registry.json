@@ -30,8 +30,8 @@
   "auto_close_the_window.py": {
     "task": "close the window",
     "created_at": "2026-11-15T13:10:35.174273",
-    "times_used": 9,
-    "last_used": "2026-11-17T02:53:59.986139"
+    "times_used": 10,
+    "last_used": "2026-11-19T16:50:05.445303"
   },
   "auto_create_another_desktop.py": {
     "task": "create another desktop",
@@ -128,6 +128,96 @@
   "auto_aurelia.py": {
     "task": "aurelia",
     "created_at": "2026-11-16T14:05:40.051088",
+    "times_used": 1
+  },
+  "auto_close_1_of_the_2_of_window.py": {
+    "task": "close 1 of the 2 of window",
+    "created_at": "2026-11-19T17:26:31.461549",
+    "times_used": 1
+  },
+  "auto_rename_the_file_or_folder_in_t.py": {
+    "task": "Rename the file or folder in the 'lecture slide' directory to a recognizable name, likely correcting 'ya' to a proper identifier like 'lecture_slides' or similar based on context.",
+    "created_at": "2026-11-19T17:41:11.976766",
+    "times_used": 1
+  },
+  "auto_close_yourself.py": {
+    "task": "close yourself",
+    "created_at": "2026-11-19T17:54:59.169588",
+    "times_used": 1
+  },
+  "auto_close_all_tabs_except_your_tab.py": {
+    "task": "close all tabs except your tab",
+    "created_at": "2026-11-19T17:55:03.474521",
+    "times_used": 1
+  },
+  "auto_execute_a_safe_powershell_comm.py": {
+    "task": "Execute a safe PowerShell command to list the current directory contents or check system status",
+    "created_at": "2026-11-19T18:26:05.866078",
+    "times_used": 1
+  },
+  "auto_get_the_system_uptime_of_the_c.py": {
+    "task": "Get the system uptime of the computer",
+    "created_at": "2026-11-19T18:47:02.208344",
+    "times_used": 1
+  },
+  "auto_read_the_latest_whatsapp_messa.py": {
+    "task": "Read the latest WhatsApp message from Manas aloud",
+    "created_at": "2026-11-19T19:05:04.174465",
+    "times_used": 1
+  },
+  "auto_open_whatsapp_and_read_the_lat.py": {
+    "task": "Open WhatsApp and read the latest message by Manas",
+    "created_at": "2026-11-19T19:05:06.419533",
+    "times_used": 1
+  },
+  "auto_aksa__hann_starti\u00ef\u00bf\u00b0_kynnt_og_hl.py": {
+    "task": "aksa  hann starti\u00ef\u00bf\u00b0 kynnt og hl",
+    "created_at": "2026-11-19T19:08:37.056741",
+    "times_used": 1
+  },
+  "auto_help_user_learn_java.py": {
+    "task": "Help user learn Java",
+    "created_at": "2026-11-19T19:08:44.035372",
+    "times_used": 1
+  },
+  "auto_sness_unayni.py": {
+    "task": "'sness unayni.",
+    "created_at": "2026-11-19T19:13:51.882426",
+    "times_used": 1
+  },
+  "auto_please_moan.py": {
+    "task": "Please moan",
+    "created_at": "2026-11-19T19:14:18.093422",
+    "times_used": 1
+  },
+  "auto_handle_the_instruction__archer.py": {
+    "task": "Handle the instruction 'archer'",
+    "created_at": "2026-11-19T19:19:34.768122",
+    "times_used": 1
+  },
+  "auto_get_up.py": {
+    "task": "get up",
+    "created_at": "2026-11-19T19:21:25.706643",
+    "times_used": 1
+  },
+  "auto_open_lecture_number_21_how_is.py": {
+    "task": "open lecture number 21 how is",
+    "created_at": "2026-11-19T19:39:08.100223",
+    "times_used": 1
+  },
+  "auto_fetch_and_summarize_the_latest.py": {
+    "task": "Fetch and summarize the latest news from around the world",
+    "created_at": "2026-11-19T23:40:19.442184",
+    "times_used": 1
+  },
+  "auto_turn_off_keyboard_backlight.py": {
+    "task": "Turn off keyboard backlight",
+    "created_at": "2026-11-19T23:42:41.089336",
+    "times_used": 1
+  },
+  "auto_open_2_random_applications_fro.py": {
+    "task": "Open 2 random applications from the list of installed applications",
+    "created_at": "2026-11-19T23:43:42.274326",
     "times_used": 1
   }
 }

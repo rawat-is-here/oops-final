@@ -377,6 +377,21 @@ class SelfEvolutionEngine:
                 return True, output.strip()
 
         # =========================================================================
+        # 1B. DELEGATE SYSTEM & POWERSHELL TASKS DIRECTLY TO POWERSHELL SANDBOX
+        # =========================================================================
+        t_low = task_description.lower()
+        if any(w in t_low for w in (
+            "powershell", "system", "hardware", "network", "port", "usb", "device", "driver",
+            "service", "firewall", "adapter", "mac address", "ip address", "gateway", "dns",
+            "registry", "uptime", "boot", "process", "specs", "thread", "connection", "wifi",
+            "bluetooth", "version", "build", "whoami", "user", "ping"
+        )):
+            from jarvis.engines.system_admin_engine import system_admin_engine
+            ok, out = system_admin_engine.synthesize_and_run_powershell(task_description)
+            if ok and out.strip():
+                return True, out.strip()
+
+        # =========================================================================
         # 2. SYNTHESIZE NEW SCRIPT IF NO CACHED EXTENSION SOLVES IT
         # =========================================================================
         last_fld = memory_manager.get_last_opened_folder()
@@ -392,17 +407,18 @@ class SelfEvolutionEngine:
         script_path = self.extensions_path / script_name
 
         system_prompt = (
-            "You are the autonomous self-coding engine for R-CHER desktop assistant.\n"
+            "You are the autonomous self-coding and self-evolution engine for the R-CHER desktop assistant.\n"
             "The user asked for a task that is not covered by built-in commands.\n"
             "Generate a robust, self-contained, complete Python script to accomplish this task on Windows.\n"
             "Rules:\n"
             "1. Output ONLY valid executable Python code. No markdown fences, no conversational text.\n"
-            "2. Directory & File Awareness: The script must operate within the active directory. "
-            "Resolve speech-to-text phonetic variations (e.g. user says 'hod' but file is 'hud.html') by checking existing files.\n"
-            "3. If editing or modifying a file, ensure changes are written safely to disk with utf-8 encoding.\n"
-            "4. Print the final result clearly to stdout using print().\n"
-            "5. Catch exceptions and print meaningful error messages.\n"
-            "6. Script must run non-interactively.\n"
+            "2. Directory & Workspace Awareness: The script must operate within the active directory.\n"
+            "3. Full Windows & PowerShell Power: You can execute PowerShell commands safely using `from jarvis.engines.system_admin_engine import system_admin_engine; ok, out = system_admin_engine.run_powershell(...)` or `subprocess.run(['powershell.exe', '-NoProfile', '-Command', ...], capture_output=True, text=True)` to control Windows settings, Git, services, network adapters, Bluetooth, audio devices, or any system feature.\n"
+            "4. Screen & Window Reading: If the task is to read, summarize, or describe what is on the screen or active window, use: `from jarvis.engines.ui_tree_engine import ui_tree_engine; print(ui_tree_engine.read_window_content('active'))`.\n"
+            "5. Resolve speech-to-text phonetic variations (e.g. user says 'hod' but file is 'hud.html') by checking existing files.\n"
+            "6. CRITICAL: The script MUST print its final answer, information, or result clearly to stdout using print() so R-CHER can speak the outcome to the user. A script that finishes without printing anything provides no value.\n"
+            "7. Catch exceptions and print meaningful error messages.\n"
+            "8. Script must run non-interactively without user prompts.\n"
         )
 
         user_prompt = f"Task to solve: \"{task_description}\"\n"
@@ -417,7 +433,7 @@ class SelfEvolutionEngine:
             raw_code = llm_manager.provider.generate(
                 prompt=user_prompt,
                 system_prompt=system_prompt,
-                max_tokens=800,
+                max_tokens=1800,
                 temperature=0.1
             )
 
@@ -467,9 +483,20 @@ class SelfEvolutionEngine:
                 # Phase C: Execute script
                 success, output = self.execute_custom_script(f"extensions/{script_name}")
                 if success:
-                    # Clean successful execution!
+                    clean_res = output.strip()
+                    # If the task was to read/view screen/window and script printed nothing substantive, provide live UI content
+                    if not clean_res or clean_res.startswith("Script '"):
+                        if any(w in task_description.lower() for w in ("screen", "window", "content", "display", "read")):
+                            try:
+                                from jarvis.engines.ui_tree_engine import ui_tree_engine
+                                screen_text = ui_tree_engine.read_window_content("active")
+                                if screen_text and not screen_text.startswith("No active window"):
+                                    clean_res = screen_text
+                            except Exception:
+                                pass
+
                     self.registry.register(script_name, task_description)
-                    return True, output.strip()
+                    return True, clean_res if clean_res else output.strip()
 
                 # Phase D: Runtime execution error auto-repair
                 run_err = output.strip()

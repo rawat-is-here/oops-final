@@ -17,7 +17,7 @@ DB_PATH = DATA_DIR / "jarvis.db"
 AUDIO_SAMPLE_RATE = 16000
 AUDIO_CHANNELS = 1
 SILENCE_THRESHOLD = 80   # RMS threshold (calibrated for laptop/desktop microphones)
-SILENCE_DURATION = 1.0   # Seconds of silence to trigger end-of-speech
+SILENCE_DURATION = 1.3   # Natural conversational pause hangover before triggering end-of-speech
 MAX_RECORDING_SECONDS = 15.0
 
 # Voice Output Settings
@@ -56,8 +56,13 @@ AUTHORIZED_DIRECTORIES = list(dict.fromkeys([
 PROTECTED_PROCESSES = [
     "explorer.exe",
     "python.exe",
+    "pythonw.exe",
+    "jarvis_core.exe",
     "code.exe",
     "antigravity.exe",
+    "windowsterminal.exe",
+    "cmd.exe",
+    "powershell.exe",
     "System",
     "svchost.exe",
     "csrss.exe",

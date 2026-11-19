@@ -1,0 +1,27 @@
+======================================================================
+  R-CHER (Archer) — Installation & Quick Start Guide
+======================================================================
+
+HOW TO INSTALL:
+1. Double-click "Install_R-CHER.bat" (or "setup.bat").
+2. The installer will automatically:
+   - Check and verify your Python installation (Python 3.10+ recommended)
+   - Create an isolated virtual environment (.venv)
+   - Install all required libraries & prerequisites
+   - Create a sleek "R-CHER" shortcut icon on your Windows Desktop!
+3. That's it! Go to your Desktop and double-click the "R-CHER" purple icon to run!
+
+======================================================================
+LAUNCHING R-CHER:
+- From Desktop: Double-click the "R-CHER" icon on your Desktop.
+- From Folder: Double-click "run_rcher.vbs" (Silent/clean mode) or "Run_R-CHER.bat" (Console/debug mode).
+
+VOICE WAKE WORD:
+- Say: "Archer" or "Hey Archer" or "R-CHER" to wake up and give commands!
+- Or press Ctrl+Alt+Space or type commands in the HUD.
+
+CONFIGURING API KEYS (Optional for advanced cloud LLM reasoning):
+- Open the ".env" file in this folder with Notepad and paste your Groq API key:
+  GROQ_API_KEY=your_key_here
+- Groq free API keys can be generated at https://console.groq.com/keys
+======================================================================

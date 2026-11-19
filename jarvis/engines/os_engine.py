@@ -165,42 +165,73 @@ class OSEngine:
         self._ensure_desktop_access()
         windows = []
 
-        def enum_handler(hwnd, extra):
+        import ctypes
+        from ctypes import wintypes
+        WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        def enum_cb(hwnd, lparam):
             try:
-                if win32gui.IsWindowVisible(hwnd):
-                    title = win32gui.GetWindowText(hwnd).strip()
-                    if title:
-                        _, pid = win32process.GetWindowThreadProcessId(hwnd)
-                        proc_name = "unknown"
-                        try:
-                            proc = psutil.Process(pid)
-                            proc_name = proc.name()
-                        except (psutil.NoSuchProcess, psutil.AccessDenied):
-                            pass
-                        windows.append({
-                            "hwnd": hwnd,
-                            "title": title,
-                            "pid": pid,
-                            "process_name": proc_name
-                        })
+                if ctypes.windll.user32.IsWindowVisible(hwnd):
+                    length = ctypes.windll.user32.GetWindowTextLengthW(hwnd)
+                    if length > 0:
+                        buff = ctypes.create_unicode_buffer(length + 1)
+                        ctypes.windll.user32.GetWindowTextW(hwnd, buff, length + 1)
+                        title = buff.value.strip()
+                        if title:
+                            _, pid = win32process.GetWindowThreadProcessId(hwnd)
+                            proc_name = "unknown"
+                            try:
+                                proc = psutil.Process(pid)
+                                proc_name = proc.name()
+                            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                                pass
+                            windows.append({
+                                "hwnd": hwnd,
+                                "title": title,
+                                "pid": pid,
+                                "process_name": proc_name
+                            })
             except Exception:
                 pass
             return True
 
         try:
-            win32gui.EnumWindows(enum_handler, None)
-        except Exception as e:
-            # Fallback for headless environments: collect from running processes
-            for proc in psutil.process_iter(['pid', 'name']):
-                try:
-                    windows.append({
-                        "hwnd": 0,
-                        "title": proc.info['name'],
-                        "pid": proc.info['pid'],
-                        "process_name": proc.info['name']
-                    })
-                except (psutil.NoSuchProcess, psutil.AccessDenied):
-                    continue
+            ctypes.windll.user32.EnumWindows(WNDENUMPROC(enum_cb), 0)
+        except Exception:
+            try:
+                def enum_handler(hwnd, extra):
+                    try:
+                        if win32gui.IsWindowVisible(hwnd):
+                            title = win32gui.GetWindowText(hwnd).strip()
+                            if title:
+                                _, pid = win32process.GetWindowThreadProcessId(hwnd)
+                                proc_name = "unknown"
+                                try:
+                                    proc = psutil.Process(pid)
+                                    proc_name = proc.name()
+                                except (psutil.NoSuchProcess, psutil.AccessDenied):
+                                    pass
+                                windows.append({
+                                    "hwnd": hwnd,
+                                    "title": title,
+                                    "pid": pid,
+                                    "process_name": proc_name
+                                })
+                    except Exception:
+                        pass
+                    return True
+                win32gui.EnumWindows(enum_handler, None)
+            except Exception:
+                for proc in psutil.process_iter(['pid', 'name']):
+                    try:
+                        windows.append({
+                            "hwnd": 0,
+                            "title": proc.info['name'],
+                            "pid": proc.info['pid'],
+                            "process_name": proc.info['name']
+                        })
+                    except (psutil.NoSuchProcess, psutil.AccessDenied):
+                        continue
 
         return windows
 
@@ -416,11 +447,47 @@ class OSEngine:
             audit_logger.log("maximize_window", PermissionLevel.NORMAL_CONTROL, "FAILED", f"HWND:{hwnd}", str(e))
             return False
 
+    def is_window_self_or_protected(self, hwnd: int) -> bool:
+        """Determines if a window belongs to R-CHER itself or protected environment tools."""
+        if not hwnd:
+            return True
+        try:
+            _, pid = win32process.GetWindowThreadProcessId(hwnd)
+            my_pid = os.getpid()
+            if pid == my_pid:
+                return True
+            try:
+                cur_proc = psutil.Process(my_pid)
+                if pid == cur_proc.ppid():
+                    return True
+                for child in cur_proc.children(recursive=True):
+                    if pid == child.pid:
+                        return True
+            except Exception:
+                pass
+
+            title = win32gui.GetWindowText(hwnd).strip().lower()
+            if any(t in title for t in ("r-cher", "archer", "jarvis", "antigravity")):
+                return True
+
+            try:
+                proc = psutil.Process(pid)
+                pname = proc.name().lower()
+                if security_manager.is_process_protected(pname):
+                    return True
+            except Exception:
+                pass
+        except Exception:
+            pass
+        return False
+
     def close_window(self, hwnd: int) -> bool:
         """Gracefully close window by posting WM_CLOSE."""
         security_manager.check_permission("close_window", PermissionLevel.NORMAL_CONTROL)
         if hwnd == 0:
             return True
+        if self.is_window_self_or_protected(hwnd):
+            return False
         try:
             self._ensure_desktop_access()
             title = win32gui.GetWindowText(hwnd)
@@ -593,18 +660,23 @@ class OSEngine:
         for w in windows:
             title = w["title"]
             proc_name = w["process_name"]
+            hwnd = w["hwnd"]
             
-            # Check if protected
+            # 1. Strictly protect R-CHER's own window, process, and core tools
+            if self.is_window_self_or_protected(hwnd):
+                continue
+
+            # 2. Check if protected system process
             if security_manager.is_process_protected(proc_name):
                 continue
 
-            # Check if in user keep list
+            # 3. Check if in user keep list
             should_keep = any(k in title.lower() or k in proc_name.lower() for k in keep_lower)
             if should_keep:
                 continue
 
             # Attempt graceful close
-            if self.close_window(w["hwnd"]):
+            if self.close_window(hwnd):
                 closed_windows.append(f"{title} ({proc_name})")
 
         audit_logger.log(

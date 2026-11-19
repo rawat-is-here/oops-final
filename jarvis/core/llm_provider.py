@@ -231,7 +231,9 @@ class LLMManager:
             "1. Factual Questions, Knowledge, Trivia & Chit-Chat: If the user asks a question, requests facts, explanations, or trivia (e.g. 'tell me which is the most expensive pokemon card', 'who is the president', 'what is quantum computing', 'how does an engine work'), return [] (empty array). R-CHER will directly answer using internal knowledge without opening a browser.\n"
             "2. Browser Search: ONLY return 'browser_search' when the user explicitly instructs to search the web, Google, YouTube, Amazon, etc. (e.g. 'search google for...', 'search youtube for...', 'google ...', 'open chrome and search for...').\n"
             "3. System & App Actuation: Map commands controlling apps, windows, folders, audio, files, and weather to their respective actions. Only open an application when the user explicitly asks to open/launch it (e.g. 'open whatsapp', 'launch chrome').\n"
-            "4. Communication & Messaging Guardrails: ONLY generate 'send_whatsapp', 'send_telegram', or 'draft_email' when the user EXPLICITLY instructs to send a message or email (e.g. 'message Manas on WhatsApp', 'WhatsApp Manas hi', 'send email to Tejas'). NEVER use 'send_whatsapp' for spoken verbal greetings, wishes, or introductions (e.g. 'Greet my friend Manas', 'say hello to Rahul', 'wish Manas happy birthday'). For spoken verbal greetings, return: [{\"action\": \"warm_greeting\", \"target\": \"<person_name>\"}] so R-CHER greets them out loud with its voice!\n\n"
+            "4. Communication & Messaging Guardrails: ONLY generate 'send_whatsapp', 'send_telegram', or 'draft_email' when the user EXPLICITLY instructs to send a message or email (e.g. 'message Manas on WhatsApp', 'WhatsApp Manas hi', 'send email to Tejas'). NEVER use 'send_whatsapp' for spoken verbal greetings, wishes, or introductions (e.g. 'Greet my friend Manas', 'say hello to Rahul', 'wish Manas happy birthday'). For spoken verbal greetings, return: [{\"action\": \"warm_greeting\", \"target\": \"<person_name>\"}] so R-CHER greets them out loud with its voice!\n"
+            "5. Autonomous Self-Evolution for Unhandled Capabilities: If the user requests an action, inspection, or task that has no dedicated built-in tool (e.g. 'read the latest message from Manas', 'extract data from that window', 'calculate total size of logs', 'unzip archive', 'list all bluetooth devices'), or if a compound command combines a built-in tool with an unhandled request (e.g. 'open WhatsApp and read what Manas sent me'), DO NOT discard or ignore the unhandled part! Emit [{\"action\": \"self_solve_task\", \"task\": \"<exact_task_description>\"}] so R-CHER autonomously synthesizes and executes an extension script to solve it!\n"
+            "6. Windows PowerShell Power: When the user asks for ANY system query, hardware inspection, or task achievable via PowerShell (e.g. 'what is my IP address', 'show listening ports', 'list all USB devices', 'check git branch', 'show running services', 'ping google', 'list installed software'), emit: [{\"action\": \"system_admin_command\", \"command\": \"<exact_powershell_one_liner>\"}]. R-CHER has full, safe, sandboxed PowerShell execution power!\n\n"
             "Available Actions:\n"
             "[\n"
             "  {\"action\": \"audio_mute\"},\n"
@@ -299,14 +301,28 @@ class LLMManager:
             "  {\"action\": \"self_edit_code\", \"path\": \"<relative_path>\", \"target_block\": \"<old>\", \"replacement_block\": \"<new>\"},\n"
             "  {\"action\": \"self_run_script\", \"path\": \"extensions/<name>.py\"},\n"
             "  {\"action\": \"self_solve_task\", \"task\": \"<complex_unhandled_task_description>\"},\n"
-            "  {\"action\": \"system_setting_toggle\", \"setting\": \"dark_mode|wifi|bluetooth|dns\", \"state\": true},\n"
+            "  {\"action\": \"system_setting_toggle\", \"setting\": \"dark_mode|wifi|bluetooth|transparency|dns|recycle_bin|taskbar\", \"state\": true},\n"
+            "  {\"action\": \"get_battery_status\"},\n"
+            "  {\"action\": \"get_storage_analysis\"},\n"
+            "  {\"action\": \"empty_recycle_bin\"},\n"
+            "  {\"action\": \"clean_temp_files\"},\n"
+            "  {\"action\": \"get_system_overview\"},\n"
+            "  {\"action\": \"switch_projection\", \"mode\": \"extend|duplicate|internal|external\"},\n"
+            "  {\"action\": \"set_brightness\", \"level\": 70},\n"
+            "  {\"action\": \"open_settings_page\", \"page\": \"bluetooth|sound|display|wifi|update|battery\"},\n"
+            "  {\"action\": \"set_wallpaper\", \"path\": \"<image_path>\"},\n"
             "  {\"action\": \"system_admin_command\", \"command\": \"<safe_powershell_or_cmd>\", \"timeout\": 15},\n"
+            "  {\"action\": \"powershell_dynamic\", \"task\": \"<unhandled_windows_system_or_hardware_query>\"},\n"
             "  {\"action\": \"lock_workstation\"},\n"
             "  {\"action\": \"sleep_system\"},\n"
             "  {\"action\": \"manage_service\", \"service\": \"<service_name>\", \"operation\": \"start|stop|restart|status\"},\n"
             "  {\"action\": \"set_power_plan\", \"plan\": \"balanced|high_performance|power_saver\"},\n"
             "  {\"action\": \"flush_dns\"},\n"
             "  {\"action\": \"check_wifi_status\"},\n"
+            "  {\"action\": \"get_window_ui_tree\", \"target\": \"<active_or_app_name>\"},\n"
+            "  {\"action\": \"read_window_content\", \"target\": \"<active_or_app_name>\"},\n"
+            "  {\"action\": \"click_ui_element\", \"element\": \"<button_or_control_name>\", \"control_type\": \"<Button|Edit|ListItem>\", \"window\": \"<optional_app_name>\"},\n"
+            "  {\"action\": \"type_into_ui_element\", \"element\": \"<input_or_search_box>\", \"text\": \"<text_to_type>\", \"window\": \"<optional_app_name>\"},\n"
             "  {\"action\": \"test_internet\"}\n"
             "]\n\n"
             "Example 1:\n"
@@ -447,6 +463,27 @@ class LLMManager:
             "Example 36 (Verbal Wishes/Birthday):\n"
             "Instruction: \"Wish Rahul a happy birthday\"\n"
             "[{\"action\": \"warm_greeting\", \"target\": \"Rahul\"}]\n\n"
+            "Example 37 (Bluetooth Hardware Toggle):\n"
+            "Instruction: \"turn off bluetooth\" or \"bluetooth band karo\" or \"disable bluetooth\"\n"
+            "[{\"action\": \"system_setting_toggle\", \"setting\": \"bluetooth\", \"state\": false}]\n\n"
+            "Example 38 (Git Commands in Workspace):\n"
+            "Instruction: \"check git status\" or \"what branch am i on in git\" or \"show git diff\"\n"
+            "[{\"action\": \"system_admin_command\", \"command\": \"git status\"}]\n\n"
+            "Example 39 (PowerShell Sandbox Execution):\n"
+            "Instruction: \"run powershell Get-Service\" or \"execute command Get-Process\"\n"
+            "[{\"action\": \"system_admin_command\", \"command\": \"Get-Process\"}]\n\n"
+            "Example 40 (Novel Windows System / Hardware via PowerShell Dynamic):\n"
+            "Instruction: \"list all connected usb devices\" or \"how many monitors do i have\" or \"show active network routes\" or any novel hardware/system task\n"
+            "[{\"action\": \"powershell_dynamic\", \"task\": \"<instruction>\"}]\n\n"
+            "Example 41 (Compound Command with Self-Evolution):\n"
+            "Instruction: \"open WhatsApp and see what is the latest message Manas has sent me\" or \"open whatsapp and read the message from Manas\"\n"
+            "[{\"action\": \"open_app\", \"target\": \"whatsapp\"}, {\"action\": \"self_solve_task\", \"task\": \"Read the latest WhatsApp message from Manas aloud\"}]\n\n"
+            "Example 42 (Screen Perception & Content Reading):\n"
+            "Instruction: \"what is on my screen\" or \"what's on my screen\" or \"read my screen\" or \"what do you see on my screen\"\n"
+            "[{\"action\": \"read_window_content\", \"target\": \"active\"}]\n\n"
+            "Example 43 (System State via PowerShell):\n"
+            "Instruction: \"what is my IP address\" or \"show my IP\" or \"my IP address\"\n"
+            "[{\"action\": \"system_admin_command\", \"command\": \"(Get-NetIPAddress -AddressFamily IPv4 -InterfaceAlias *Wi-Fi*).IPAddress\"}]\n\n"
             "CRITICAL: Fully support English, English-India, and Hinglish (Hindi spoken in Roman English alphabet). Always output a valid JSON array for the current instruction, even when prior conversation turns are shown for context. Do NOT generate conversational sentences.\n"
         )
 
@@ -498,9 +535,16 @@ class LLMManager:
                 "save_preference", "list_preferences",
                 "self_write_code", "self_edit_code", "self_run_script", "self_solve_task",
                 "system_setting_toggle", "system_admin_command",
+                "powershell_dynamic", "powershell_synthesize",
                 "lock_workstation", "lock_pc", "sleep_system", "sleep_pc",
+                "get_window_ui_tree", "get_ui_tree", "inspect_window_tree",
+                "read_window_content", "read_screen", "read_screen_content",
+                "click_ui_element", "click_element", "type_into_ui_element", "type_into_element",
                 "manage_service", "set_power_plan", "flush_dns",
-                "check_wifi_status", "test_internet"
+                "check_wifi_status", "test_internet",
+                "get_battery_status", "get_storage_analysis", "empty_recycle_bin",
+                "clean_temp_files", "get_system_overview", "switch_projection",
+                "set_brightness", "open_settings_page", "set_wallpaper"
             }
 
             validated = []

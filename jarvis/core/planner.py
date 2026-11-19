@@ -48,6 +48,14 @@ class Planner:
                                     disp_hr = 12
                                 t_str = f"{disp_hr}:{mn:02d} {period}"
                                 step.update({"action": "set_alarm", "target": t_str, "label": f"Set alarm for {t_str}"})
+                        elif any(k in task_text or k in text.lower() for k in (
+                            "powershell", "system", "hardware", "network", "port", "usb", "device", "driver",
+                            "service", "firewall", "adapter", "mac address", "ip address", "gateway", "dns",
+                            "registry", "uptime", "boot", "process", "specs", "thread", "connection", "wifi",
+                            "bluetooth", "version", "build", "whoami", "user", "ping"
+                        )):
+                            # Divert unhandled system/hardware tasks to dynamic PowerShell synthesizer
+                            step.update({"action": "powershell_dynamic", "task": text, "label": f"PowerShell: {text}"})
                 return llm_plan
         except Exception as e:
             print(f"[Planner Cognitive Engine Offline: {e}]")
@@ -353,6 +361,13 @@ class Planner:
             return [{"action": "media_control", "command": "resume", "label": "Resume media (offline)"}]
         if any(w in text for w in ("close window", "app band karo", "window band karo", "band karo")):
             return [{"action": "close_app", "target": "current", "label": "Close window (offline)"}]
+
+        # Check for system/network/powershell/hardware queries in offline fallback
+        if any(w in text for w in (
+            "port", "connection", "usb", "ip", "gateway", "dns", "uptime", "boot",
+            "process", "service", "hardware", "powershell", "version", "wifi", "network"
+        )):
+            return [{"action": "powershell_dynamic", "task": instruction, "label": f"PowerShell: {instruction}"}]
 
         # If offline and unable to plan, hand over to self-solve / local execution
         return plan

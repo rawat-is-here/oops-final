@@ -3,6 +3,15 @@ JARVIS Core Cognitive Brain (Phase 2):
 Orchestrates UNDERSTAND -> PLAN -> CHECK PERMISSIONS -> EXECUTE -> OBSERVE -> VERIFY -> RESPOND.
 Coordinates OS, Audio, Browser, and Input engines with verified outcomes.
 """
+import win32con
+import win32service
+# Ensure COM / desktop access is bound to the interactive desktop before any engine initializes COM
+try:
+    _d = win32service.OpenDesktop("Default", 0, False, win32con.MAXIMUM_ALLOWED)
+    _d.SetThreadDesktop()
+except Exception:
+    pass
+
 import os
 import time
 import json
@@ -18,6 +27,7 @@ from jarvis.engines.input_engine import input_engine
 from jarvis.engines.file_engine import file_engine
 from jarvis.engines.media_engine import media_engine
 from jarvis.engines.comm_engine import comm_engine
+from jarvis.engines.ui_tree_engine import ui_tree_engine
 from jarvis.engines.system_admin_engine import system_admin_engine
 from jarvis.memory.memory_manager import memory_manager
 from jarvis.core.workflow_orchestrator import workflow_orchestrator
@@ -308,18 +318,35 @@ class Brain:
             person = step.get("target") or step.get("person") or target
             if person and str(person).strip() and str(person).lower() not in ("sir", "user", "me", "none", ""):
                 p_clean = str(person).strip().capitalize()
-                greeting = f"Hello {p_clean}! Akash has told me wonderful things about you, sir. It is an absolute pleasure to meet you. Welcome!"
+                owner = self.get_computer_user_name()
+                owner_display = owner.split()[0] if owner else "my user"
+                greeting = f"Hello {p_clean}! {owner_display} has told me wonderful things about you, sir. It is an absolute pleasure to meet you. Welcome!"
             else:
                 greeting = self._generate_warm_greeting()
             return True, greeting
 
         elif action == "close_all_apps":
-            closed = os_engine.close_all_apps()
+            raw_keep = step.get("keep") or step.get("target") or []
+            if isinstance(raw_keep, str):
+                raw_keep = [raw_keep]
+            clean_keep = [k for k in raw_keep if k and not any(s in str(k).lower() for s in ("yours", "your", "this", "archer", "r-cher", "jarvis"))]
+            closed = os_engine.close_all_apps(keep_apps=clean_keep)
             count = len(closed)
-            return True, f"closed all {count} open application window{'s' if count != 1 else ''}"
+            if clean_keep:
+                return True, f"closed all {count} open application window{'s' if count != 1 else ''} except {', '.join(clean_keep)}, while keeping my interface active, sir."
+            return True, f"closed all {count} open application window{'s' if count != 1 else ''}, keeping my interface active, sir."
 
         elif action == "close_app":
-            win = os_engine.find_window(str(target))
+            target_str = str(target).strip()
+            # Guard against "close all windows" slipping in as a specific app target
+            if any(s in target_str.lower() for s in ("all the windows", "all windows", "everything")):
+                return self._execute_and_verify_step({"action": "close_all_apps", "keep": step.get("keep", [])})
+
+            # Guard against self-termination
+            if any(s in target_str.lower() for s in ("yours", "your window", "yourself", "r-cher", "archer")):
+                return False, "I cannot close my own core interface during active conversation, sir."
+
+            win = os_engine.find_window(target_str)
             if win:
                 ok = os_engine.close_window(win["hwnd"])
                 return ok, f"closed {target}" if ok else f"failed to close {target}"
@@ -341,6 +368,34 @@ class Brain:
             titles = [w['title'] for w in wins if w.get('title')]
             titles_str = f" ({', '.join(titles[:4])}{'...' if len(titles) > 4 else ''})" if titles else ""
             return True, f"there are currently {count} active window{'s' if count != 1 else ''}{titles_str}"
+
+        # ── Semantic Screen Perception & UI View Tree Actions ─────────────
+        elif action in ("get_window_ui_tree", "get_ui_tree", "inspect_window_tree"):
+            win_q = str(target or "active")
+            res = ui_tree_engine.get_window_tree(win_q)
+            if res.get("success"):
+                return True, f"UI View Tree for '{res['window']}':\n{res['tree_view']}"
+            return False, res.get("error", f"Could not inspect window tree for '{win_q}'.")
+
+        elif action in ("read_window_content", "read_screen", "read_screen_content"):
+            win_q = str(target or "active")
+            text = ui_tree_engine.read_window_content(win_q)
+            return True, text
+
+        elif action in ("click_ui_element", "click_element"):
+            elem = str(step.get("element") or target or "")
+            ctype = step.get("control_type")
+            win_q = str(step.get("window") or "active")
+            ok, note = ui_tree_engine.click_element(elem, control_type=ctype, window_query=win_q)
+            return ok, note
+
+        elif action in ("type_into_ui_element", "type_into_element"):
+            elem = str(step.get("element") or target or "")
+            txt = str(step.get("text") or step.get("content") or "")
+            clear = bool(step.get("clear_first", True))
+            win_q = str(step.get("window") or "active")
+            ok, note = ui_tree_engine.type_into_element(elem, txt, clear_first=clear, window_query=win_q)
+            return ok, note
 
         elif action == "get_running_tasks":
             import psutil
@@ -920,6 +975,11 @@ class Brain:
             ok, output = system_admin_engine.run_powershell(str(cmd), timeout_sec=timeout)
             return ok, output
 
+        elif action in ("powershell_dynamic", "powershell_synthesize"):
+            task_desc = step.get("task") or step.get("target") or step.get("command") or ""
+            ok, output = system_admin_engine.synthesize_and_run_powershell(str(task_desc))
+            return ok, output
+
         elif action in ("lock_workstation", "lock_pc"):
             ok, note = system_admin_engine.lock_pc()
             return ok, note
@@ -932,6 +992,51 @@ class Brain:
             svc = step.get("service") or step.get("target") or ""
             op = step.get("operation") or step.get("op") or "status"
             ok, note = system_admin_engine.manage_service(str(svc), str(op))
+            return ok, note
+
+        elif action in ("get_battery_status", "check_battery", "battery_status"):
+            st = system_admin_engine.get_battery_status()
+            return True, st.get("state_summary", "Battery telemetry unavailable.")
+
+        elif action in ("get_storage_analysis", "check_storage", "storage_status", "disk_space"):
+            st = system_admin_engine.get_storage_analysis()
+            return True, st.get("summary", "Storage status retrieved.")
+
+        elif action in ("empty_recycle_bin", "clean_recycle_bin", "clear_trash"):
+            ok, note = system_admin_engine.empty_recycle_bin()
+            return ok, note
+
+        elif action in ("clean_temp_files", "clean_temp", "clear_temp"):
+            ok, note = system_admin_engine.clean_temp_files()
+            return ok, note
+
+        elif action in ("get_system_overview", "get_system_specs", "system_specs", "system_uptime"):
+            st = system_admin_engine.get_system_overview()
+            return True, st.get("summary", "System telemetry retrieved.")
+
+        elif action in ("switch_projection", "display_mode", "projection_mode"):
+            mode = step.get("mode") or step.get("target") or "extend"
+            ok, note = system_admin_engine.switch_projection(str(mode))
+            return ok, note
+
+        elif action in ("set_brightness", "change_brightness"):
+            lvl = step.get("level") or step.get("target") or 70
+            try:
+                import re as _re
+                lvl_int = int(_re.sub(r"[^\d]", "", str(lvl)))
+            except Exception:
+                lvl_int = 70
+            ok, note = system_admin_engine.set_brightness(lvl_int)
+            return ok, note
+
+        elif action in ("open_settings_page", "open_settings", "windows_settings"):
+            pg = step.get("page") or step.get("target") or "settings"
+            ok, note = system_admin_engine.open_settings_page(str(pg))
+            return ok, note
+
+        elif action in ("set_wallpaper", "change_wallpaper"):
+            wp = step.get("path") or step.get("target") or ""
+            ok, note = system_admin_engine.set_wallpaper(str(wp))
             return ok, note
 
         elif action == "set_power_plan":
@@ -995,6 +1100,10 @@ class Brain:
             print(f"[Brain TaskHistory Error] {e}")
 
     def _handle_conversation(self, text: str) -> str:
+        t_low = text.lower().strip()
+        if any(w in t_low for w in ("what is on my screen", "what's on my screen", "what is on the screen", "read my screen", "read the screen", "see on my screen")):
+            res = ui_tree_engine.read_window_content("active")
+            return self._synthesize_response([({"action": "read_window_content"}, True, res)], text)
         try:
             return llm_manager.synthesize(text, "User conversational query")
         except Exception:
@@ -1040,6 +1149,42 @@ class Brain:
                 return clean_n
             if action in ("list_active_windows", "get_running_tasks", "minimize_app", "maximize_app", "switch_app", "scroll_down", "scroll_up", "scroll") and ok:
                 return f"{note.capitalize()}, sir."
+            if action in ("read_window_content", "read_screen", "read_screen_content") and ok:
+                clean_n = note.strip()
+                if len(clean_n) > 400:
+                    lines = [l.strip(" •-") for l in clean_n.splitlines() if l.strip() and not l.startswith("Visible content on")]
+                    summary = "; ".join(lines[:5])
+                    return f"On screen: {summary}, sir."
+                return f"{clean_n}, sir."
+            if action in ("get_window_ui_tree", "get_ui_tree", "inspect_window_tree") and ok:
+                return f"I have mapped the window interface tree, sir. Found {len(note.splitlines())} controls."
+            if action in ("click_ui_element", "click_element") and ok:
+                return f"{note.capitalize()}, sir."
+            if action in ("type_into_ui_element", "type_into_element") and ok:
+                return f"{note.capitalize()}, sir."
+            if action == "system_setting_toggle":
+                return f"{note.strip()}"
+            if action in ("get_battery_status", "check_battery", "battery_status") and ok:
+                return f"{note.strip()}, sir."
+            if action in ("get_storage_analysis", "check_storage", "storage_status", "disk_space") and ok:
+                return f"{note.strip()}, sir."
+            if action in ("empty_recycle_bin", "clean_recycle_bin", "clean_temp_files", "set_brightness", "switch_projection", "set_wallpaper") and ok:
+                return f"{note.strip()}"
+            if action in ("get_system_overview", "get_system_specs", "system_specs", "system_uptime") and ok:
+                return f"{note.strip()}, sir."
+            if action in ("open_settings_page", "open_settings", "windows_settings") and ok:
+                return f"{note.strip()}"
+            if action in ("system_admin_command", "powershell_dynamic", "powershell_synthesize"):
+                clean_n = note.strip()
+                if not ok:
+                    return f"Command note: {clean_n}"
+                if len(clean_n) > 300:
+                    lines = [l.strip() for l in clean_n.splitlines() if l.strip()]
+                    summary = "; ".join(lines[:4])
+                    return f"{summary}, sir."
+                if not any(clean_n.lower().endswith(p) for p in (", sir.", ". sir.", " sir")):
+                    return f"{clean_n}, sir." if clean_n else "Command executed successfully, sir."
+                return f"{clean_n}" if clean_n else "Command executed successfully, sir."
             if action in ("browser_read_page", "browser_follow_link", "browser_get_links", "browser_navigate", "browser_roam", "download_file", "download_page_media", "browser_save_page") and ok:
                 clean_n = note.strip()
                 if not any(clean_n.lower().endswith(p) for p in (", sir.", ". sir.", " sir")):
@@ -1070,6 +1215,16 @@ class Brain:
                     clean_note = note.strip()
                     if "Result:\n" in clean_note:
                         clean_note = clean_note.split("Result:\n")[-1].strip()
+                    # If script didn't print content for a screen-reading task, read it live
+                    if not clean_note or clean_note.startswith("Script '"):
+                        if any(w in original_instruction.lower() for w in ("screen", "scree", "window", "read", "display")):
+                            try:
+                                from jarvis.engines.ui_tree_engine import ui_tree_engine
+                                live_content = ui_tree_engine.read_window_content("active")
+                                if live_content and not live_content.startswith("No active window"):
+                                    return self._synthesize_response([({"action": "read_window_content"}, True, live_content)], original_instruction)
+                            except Exception:
+                                pass
                     if not clean_note:
                         clean_note = "Task completed successfully"
                     if not any(clean_note.lower().endswith(p) for p in (", sir.", ". sir.", " sir")):

@@ -28,7 +28,7 @@ load_dotenv()
 
 
 # ============================================================================
-# C++ OOP ARCHITECTURE: AUDIO FILTER SUBSYSTEM
+# C++ OOP ARCHITECTURE: AUDIO FILTER & AGC SUBSYSTEM
 # ============================================================================
 
 class IAudioFilter(abc.ABC):
@@ -40,13 +40,15 @@ class IAudioFilter(abc.ABC):
         pass
 
 
-class ButterworthBandpassFilter(IAudioFilter):
+class WidebandButterworthFilter(IAudioFilter):
     """
-    4th Order Butterworth Bandpass Filter (300 Hz - 3400 Hz).
-    Isolates the human vocal spectrum, attenuating AC mains hum, fan whir,
-    sub-bass desk vibrations, and high-frequency hiss.
+    Studio-Grade 2nd Order Butterworth Wideband Filter (80 Hz - 7800 Hz).
+    - Eliminates low-frequency desk vibrations, electrical mains hum (50/60 Hz),
+      and HVAC rumble below 80 Hz.
+    - Completely preserves the entire human vocal spectrum up to 7800 Hz, keeping
+      consonants, sibilance ('s', 'sh', 'th', 'f'), and vocal air 100% crystal clear.
     """
-    def __init__(self, lowcut: float = 300.0, highcut: float = 3400.0, order: int = 4):
+    def __init__(self, lowcut: float = 80.0, highcut: float = 7800.0, order: int = 2):
         self._lowcut = lowcut
         self._highcut = highcut
         self._order = order
@@ -62,13 +64,63 @@ class ButterworthBandpassFilter(IAudioFilter):
             return audio_data
         try:
             nyq = 0.5 * sample_rate
-            low = self._lowcut / nyq
-            high = min(self._highcut / nyq, 0.99)
+            low = max(0.005, self._lowcut / nyq)
+            high = min(self._highcut / nyq, 0.985)
             b, a = self._signal_module.butter(self._order, [low, high], btype='band')
             filtered = self._signal_module.lfilter(b, a, audio_data.astype(np.float32))
             return np.clip(filtered, -32768, 32767).astype(np.int16)
         except Exception:
             return audio_data
+
+
+# Backward-compatible alias for existing imports
+ButterworthBandpassFilter = WidebandButterworthFilter
+
+
+def normalize_audio_gain(audio_data: np.ndarray, target_peak_ratio: float = 0.85, max_gain: float = 5.0) -> np.ndarray:
+    """
+    Automatic Gain Control (AGC) & Dynamic Peak Normalizer:
+    Dynamically scales the peak vocal amplitude of the recorded utterance to ~85% full scale (-1.4 dBFS).
+    Ensures Bluetooth headsets, quiet laptop microphones, and speaking at a distance
+    reach the neural deciphering engine at ideal acoustic volume without amplifying pure background silence.
+    """
+    if len(audio_data) == 0:
+        return audio_data
+    peak = float(np.max(np.abs(audio_data)))
+    target_peak = target_peak_ratio * 32767.0
+    # Apply clean gain only if legitimate human speech energy exists above noise floor
+    if peak > 150.0 and peak < target_peak:
+        gain = min(target_peak / peak, max_gain)
+        scaled = audio_data.astype(np.float32) * gain
+        return np.clip(scaled, -32768, 32767).astype(np.int16)
+    return audio_data
+
+
+def heal_phonetic_transcription(text: str) -> str:
+    """
+    Cognitive Acoustic Finalizer:
+    Resolves common phonetic mishearings and accent ambiguities from microphone audio
+    before passing the finalized text to the planning layer.
+    """
+    if not text:
+        return ""
+    t = text.strip()
+
+    # Phonetic healing dictionary: acoustic ambiguity -> canonical entity
+    phonetic_rules = [
+        # Contact & Call targets
+        (r'\b(?:call|phone|dial)\s+(?:minus|manner|man\s+as|manis|manash|monas)\b', 'call Manas'),
+        (r'\b(?:call|phone|dial)\s+(?:rock\s*shit|rakesh|rakshith|rakshat)\b', 'call Rakshit'),
+        (r'\b(?:call|phone|dial)\s+(?:tejas|tejaas|teja|taijas)\b', 'call Tejas'),
+        # Assistant Wake Identifiers (catches Aarcher, Archer, R-Cher, Artur, Arsh, etc.)
+        (r'\b(?:our\s*cher|are\s*cher|r[- ]?cher|rcher|artur|artcher|arsh|arch|acher|a+rch(?:er|ur|ar|ie)?)\b', 'Archer'),
+        # App names
+        (r'\b(?:whats\s*app|what\s+app)\b', 'WhatsApp'),
+        (r'\b(?:tele\s*gram)\b', 'Telegram'),
+    ]
+    for pattern, repl in phonetic_rules:
+        t = re.sub(pattern, repl, t, flags=re.I)
+    return t
 
 
 class IdentityAudioFilter(IAudioFilter):
@@ -99,11 +151,12 @@ class GroqWhisperRecognizer(ISpeechRecognizer):
     """
     Hardware-accelerated Whisper Large v3 Turbo hosted on Groq LPUs.
     Provides ~100-150ms transcription latency with exceptional noise immunity.
+    Operates in accent-tolerant mode with contextual vocabulary priming.
     Includes multi-key failover and quota resilience.
     """
-    def __init__(self, model: str = "whisper-large-v3-turbo", language: str = "en"):
+    def __init__(self, model: str = "whisper-large-v3-turbo", language: str = None):
         self._model = model
-        self._language = language
+        self._language = language  # None allows multilingual & accent auto-detection
         self._api_keys = [
             os.getenv("GROQ_API_KEY"),
             os.getenv("GROQ_API_KEY_BACKUP_1"),
@@ -157,13 +210,21 @@ class GroqWhisperRecognizer(ISpeechRecognizer):
                 break
             try:
                 wav_buf.seek(0)
-                transcription = client.audio.transcriptions.create(
-                    file=wav_buf,
-                    model=self._model,
-                    language=self._language,
-                    prompt="R-Cher, Archer, Jarvis, Hinglish, Hindi, play gaana, gaane sunao, chalao, band karo, kholo, volume badhao, volume kam karo, awaz kam karo, open karo, desktop, files, system commands",
-                    response_format="text"
-                )
+                kwargs = {
+                    "file": wav_buf,
+                    "model": self._model,
+                    "prompt": (
+                        "R-Cher, Archer, Jarvis, Akash, Manas, Rakshit, Tejas, WhatsApp, Telegram, Spotify, Chrome, "
+                        "call Manas, call Rakshit, voice call, video call, open, close, pause, play, scroll down, "
+                        "battery, volume badhao, volume kam karo, gaana chalao, kholo, band karo, greet my friend"
+                    ),
+                    "response_format": "text"
+                }
+                # If specific language is requested (e.g. 'en'), pass it, else allow multilingual auto-detection
+                if self._language and self._language.lower() != "auto":
+                    kwargs["language"] = self._language
+
+                transcription = client.audio.transcriptions.create(**kwargs)
                 text = str(transcription).strip() if transcription else ""
                 # Filter synthetic artifacts produced by Whisper on silent or brief clips
                 if text.lower() in ("thank you.", "thank you", "thanks.", "beep", "you", "."):
@@ -236,9 +297,9 @@ class VoiceInput:
         self.recognizer.energy_threshold = SILENCE_THRESHOLD
         self.recognizer.dynamic_energy_threshold = True
 
-        self._audio_filter: IAudioFilter = ButterworthBandpassFilter()
+        self._audio_filter: IAudioFilter = WidebandButterworthFilter()
         self._stt_engine: ISpeechRecognizer = CompositeSpeechRecognizer(
-            primary=GroqWhisperRecognizer(model="whisper-large-v3-turbo", language="en"),
+            primary=GroqWhisperRecognizer(model="whisper-large-v3-turbo", language=None),
             secondary=GoogleWebSpeechRecognizer()
         )
 
@@ -337,7 +398,9 @@ class VoiceInput:
             # Minimum speech check (at least 0.4 seconds)
             if len(full_audio) < int(AUDIO_SAMPLE_RATE * 0.4):
                 return None
-            return full_audio.tobytes()
+            # Automatic Gain Control (AGC) & Dynamic Peak Normalization (resembling studio pipeline)
+            normalized_audio = normalize_audio_gain(full_audio)
+            return normalized_audio.tobytes()
         except Exception as e:
             print(f"[VoiceInput Error] Stream failed: {e}")
             return None
@@ -346,10 +409,13 @@ class VoiceInput:
                 self._notify_state(False)
 
     def transcribe(self, pcm_bytes: bytes) -> str:
-        """Transcribe PCM audio bytes using the composite STT engine."""
+        """Transcribe PCM audio bytes using the composite STT engine and cognitive phonetic healing."""
         if not pcm_bytes:
             return ""
-        return self._stt_engine.transcribe(pcm_bytes, AUDIO_SAMPLE_RATE)
+        raw_text = self._stt_engine.transcribe(pcm_bytes, AUDIO_SAMPLE_RATE)
+        # Antigravity-style cognitive acoustic finalization
+        finalized_text = heal_phonetic_transcription(raw_text)
+        return finalized_text
 
     def listen_once(self) -> str:
         """Convenience method: records phrase and returns transcription string."""
@@ -368,7 +434,7 @@ class VoiceInput:
         self._wake_word_running = True
 
         def daemon_loop():
-            pattern = r'\b(?:hey\s+|hi\s+|ok\s+|okay\s+)?(?:r-cher|rcher|archer|r\s+cher|artur|artcher|arsh|arch|jarvis)\b[\s,:]*(.*)'
+            pattern = r'\b(?:hey\s+|hi\s+|hello\s+|yo\s+|ok\s+|okay\s+|suno\s+|listen\s+)?(?:r[- ]?cher|rcher|a+rch(?:er|ur|ar|ie)?|artur|artcher|arsh|arch|acher|jarvis|jarviz)\b[\s,:]*(.*)'
             chunk_size = int(AUDIO_SAMPLE_RATE * 0.1)  # 100ms chunks
 
             while self._wake_word_running and not self._stop_event.is_set():
@@ -408,7 +474,8 @@ class VoiceInput:
                                 full_audio = np.concatenate(speech_chunks, axis=0)
                                 # Avoid transcribing clicks/pops under 0.45 seconds
                                 if len(full_audio) >= int(AUDIO_SAMPLE_RATE * 0.45):
-                                    pcm = full_audio.tobytes()
+                                    normalized = normalize_audio_gain(full_audio)
+                                    pcm = normalized.tobytes()
                                     phrase = self.transcribe(pcm)
                                     if phrase:
                                         print(f"[VoiceInput Ambient] Heard: '{phrase}'")
