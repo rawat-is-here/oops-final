@@ -1,4 +1,4 @@
-# R-CHER (Archer) — Autonomous Local AI Desktop Companion
+# R-CHER (Archer) - Reliable Companion Handling Everyday Requests
 
 <p align="center">
   <b>R-CHER</b> (<i>Reliable Companion Handling Everyday Requests</i>) is an autonomous, voice-driven AI desktop companion built natively for Windows. Unlike passive browser chatbots, R-CHER directly actuates the operating system: managing multi-window workflows, deep PowerShell hardware administration, semantic file editing, audio/media streaming, WhatsApp calling, and real-time screen perception.
