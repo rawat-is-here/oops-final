@@ -1,10 +1,6 @@
-"""
-JARVIS Audio Engine: Windows Core Audio Master Volume & Mute Controller using pycaw.
-Includes state verification and security policy enforcement.
-"""
 from pycaw.pycaw import AudioUtilities
-from jarvis.config.security_policy import security_manager, PermissionLevel
-from jarvis.memory.audit_logger import audit_logger
+from jarvis.config.security import security_manager, PermissionLevel
+from jarvis.memory.activity_logger import audit_logger
 
 class AudioEngine:
     def __init__(self):

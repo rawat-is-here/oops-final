@@ -1,11 +1,3 @@
-"""
-JARVIS Security Policy & Permission Engine
-Levels:
-  LEVEL 1: READ - File reads, folder searches, inspect apps, read browser
-  LEVEL 2: NORMAL CONTROL - Launch apps, navigate sites, switch windows, volume
-  LEVEL 3: MODIFICATION - Create/edit/move/rename files, change settings
-  LEVEL 4: HIGH-RISK - Delete files, kill critical processes, execute arbitrary shell
-"""
 import enum
 import os
 from pathlib import Path
@@ -18,7 +10,6 @@ class PermissionLevel(enum.IntEnum):
     HIGH_RISK = 4
 
 class SecurityViolationError(Exception):
-    """Raised when an operation violates security policy or exceeds authorized level."""
     pass
 
 class SecurityManager:
@@ -32,37 +23,24 @@ class SecurityManager:
         self.emergency_stopped = False
 
     def trigger_emergency_stop(self):
-        """Immediately abort all active controls."""
         self.emergency_stopped = True
 
     def reset_emergency_stop(self):
-        """Reset the emergency stop state."""
         self.emergency_stopped = False
 
     def is_path_authorized(self, file_path: str, level: PermissionLevel = PermissionLevel.READ) -> bool:
-        """
-        Check if target path is within authorized boundaries.
-        READ operations have full, unrestricted access to every file and folder across all laptop drives.
-        """
         try:
-            # Full unrestricted read access to every file/folder on the laptop
             if level <= PermissionLevel.READ:
                 return True
-
             target = os.path.normpath(os.path.abspath(file_path)).lower()
             return any(target.startswith(auth) for auth in self.authorized_dirs)
         except Exception:
             return False
 
     def is_process_protected(self, process_name: str) -> bool:
-        """Check if process name is in protected list."""
         return process_name.lower().strip() in self.protected_processes
 
     def check_permission(self, action_name: str, required_level: PermissionLevel, target: str = "") -> bool:
-        """
-        Validates action against active security level and emergency stop status.
-        Raises SecurityViolationError if unauthorized.
-        """
         if self.emergency_stopped:
             raise SecurityViolationError("Emergency stop is active. All system actions are blocked.")
 
@@ -72,17 +50,15 @@ class SecurityManager:
                 f"but current session is running at {self.current_level.name} (Level {self.current_level.value})."
             )
 
-        # Path protection for file targets
         if target and os.path.exists(target):
             if not self.is_path_authorized(target, level=required_level):
                 raise SecurityViolationError(
                     f"Path '{target}' is outside authorized sandboxed directories."
                 )
 
-        # Protected process check
         if action_name in ("close_process", "kill_process") and self.is_process_protected(target):
             raise SecurityViolationError(
-                f"Process '{target}' is protected and cannot be terminated by JARVIS."
+                f"Process '{target}' is protected and cannot be terminated."
             )
 
         return True

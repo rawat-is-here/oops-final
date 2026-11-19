@@ -1,8 +1,5 @@
-"""
-JARVIS Audit Logger: Chronological recording of system actions and permission checks.
-"""
 import datetime
-from jarvis.config.security_policy import PermissionLevel
+from jarvis.config.security import PermissionLevel
 from jarvis.memory.db import get_db_connection
 
 class AuditLogger:
@@ -10,7 +7,6 @@ class AuditLogger:
         self._listeners = []
 
     def add_listener(self, callback):
-        """Register a callback for live UI log streaming."""
         self._listeners.append(callback)
 
     def log(self, action: str, level: PermissionLevel, status: str, target: str = "", details: str = ""):
@@ -33,3 +29,5 @@ class AuditLogger:
                 pass
 
 audit_logger = AuditLogger()
+activity_logger = audit_logger
+ActivityLogger = AuditLogger

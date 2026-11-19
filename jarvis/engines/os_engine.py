@@ -1,8 +1,3 @@
-"""
-JARVIS OS Engine: Windows Native Desktop Automation & Process Management.
-Uses pywin32 (win32gui, win32con, win32process) and psutil.
-Every action implements pre-security checks and post-execution verification.
-"""
 import os
 import subprocess
 import time
@@ -13,8 +8,8 @@ import win32con
 import win32process
 import win32service
 from jarvis.config.settings import CHROME_PATHS, VSCODE_PATHS
-from jarvis.config.security_policy import security_manager, PermissionLevel
-from jarvis.memory.audit_logger import audit_logger
+from jarvis.config.security import security_manager, PermissionLevel
+from jarvis.memory.activity_logger import audit_logger
 
 class OSEngine:
     APP_ALIASES = {
@@ -140,12 +135,10 @@ class OSEngine:
                 target = val
             return target, best_match.capitalize()
 
-        # 5. Windows Registry App Paths (Official Windows Run dialog registry)
         reg_app = self._find_in_registry_app_paths(query_low)
         if reg_app and reg_app[0] and os.path.exists(reg_app[0]):
             return reg_app[0], query_low.capitalize()
 
-        # 6. System PATH check
         if subprocess.call(f"where {query_low}", shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0:
             return query_low, query_low.capitalize()
 

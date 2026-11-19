@@ -1,14 +1,11 @@
-"""
-JARVIS Input Engine: Native Keyboard & Mouse Automation using pynput and pyperclip.
-"""
 import time
 import ctypes
 from typing import Optional
 from pynput.keyboard import Controller as KeyboardController, Key
 from pynput.mouse import Controller as MouseController, Button
 import pyperclip
-from jarvis.config.security_policy import security_manager, PermissionLevel
-from jarvis.memory.audit_logger import audit_logger
+from jarvis.config.security import security_manager, PermissionLevel
+from jarvis.memory.activity_logger import audit_logger
 
 class InputEngine:
     KEY_MAP = {

@@ -1,14 +1,3 @@
-"""
-JARVIS System Administration & PowerShell Sandboxing Engine.
-Follows C++ Object-Oriented Programming (OOP) Architecture:
-  - SystemAdminBase (ABC - Pure Virtual Interface)
-  - PowerShellSandbox (Safety-enforced, blacklisted, audited execution container)
-  - NetworkSettingsController (Wi-Fi toggle, DNS flush, adapter configuration)
-  - PersonalizationController (Dark/Light mode toggle, Windows theme tweaks)
-  - PowerSessionController (Lock, sleep, shutdown/restart scheduling, power plans)
-  - WindowsServiceManager (Safe service lifecycle control with protected process guard)
-  - SystemAdminEngine (Facade exposing unified administration and sandboxed execution)
-"""
 from __future__ import annotations
 
 import os
@@ -20,13 +9,8 @@ from abc import ABC, abstractmethod
 from typing import Optional, Any
 from pathlib import Path
 
-from jarvis.config.security_policy import security_manager, PermissionLevel
-from jarvis.memory.audit_logger import audit_logger
-
-
-# ============================================================================
-# 1. ABSTRACT BASE CLASS: SystemAdminBase (C++ Pure Virtual Interface)
-# ============================================================================
+from jarvis.config.security import security_manager, PermissionLevel
+from jarvis.memory.activity_logger import audit_logger
 
 class SystemAdminBase(ABC):
     """
@@ -37,11 +21,6 @@ class SystemAdminBase(ABC):
     def get_subsystem_name(self) -> str:
         """Pure virtual: return the human-readable name of this subsystem."""
         ...
-
-
-# ============================================================================
-# 2. POWERSHELL SANDBOX CONTAINER
-# ============================================================================
 
 class PowerShellSandbox(SystemAdminBase):
     """
@@ -147,11 +126,6 @@ class PowerShellSandbox(SystemAdminBase):
             audit_logger.log("powershell_sandbox", PermissionLevel.MODIFICATION, "ERROR", script, str(e))
             return False, f"Sandbox error: {e}"
 
-
-# ============================================================================
-# 3. NETWORK SETTINGS CONTROLLER
-# ============================================================================
-
 class NetworkSettingsController(SystemAdminBase):
     """Controls network adapters, Wi-Fi connections, DNS caches, and ping."""
 
@@ -235,11 +209,6 @@ class NetworkSettingsController(SystemAdminBase):
         except Exception as e:
             return False, f"Connection test failed: {e}"
 
-
-# ============================================================================
-# 4. PERSONALIZATION CONTROLLER (Themes, Dark Mode, Transparency)
-# ============================================================================
-
 class PersonalizationController(SystemAdminBase):
     """Controls Windows Dark/Light mode, app themes, and appearance."""
 
@@ -313,11 +282,6 @@ class PersonalizationController(SystemAdminBase):
         ok, _ = self._sandbox.execute(ps, timeout_sec=8)
         verb = "enabled" if enable else "disabled"
         return (True, f"Taskbar auto-hide has been {verb}, sir.") if ok else (False, "Failed to toggle taskbar auto-hide.")
-
-
-# ============================================================================
-# 5. POWER & SESSION CONTROLLER (Lock, Sleep, Shutdown, Power Plans)
-# ============================================================================
 
 class PowerSessionController(SystemAdminBase):
     """Controls workstation locking, sleep, power schemes, and scheduled reboots."""
@@ -438,11 +402,6 @@ class PowerSessionController(SystemAdminBase):
         except Exception as e:
             return False, f"Failed to set power scheme: {e}"
 
-
-# ============================================================================
-# 6. WINDOWS SERVICE MANAGER
-# ============================================================================
-
 class WindowsServiceManager(SystemAdminBase):
     """Manages Windows services with strict protected service guards."""
 
@@ -504,11 +463,6 @@ class WindowsServiceManager(SystemAdminBase):
         if ok:
             return True, f"Restarted service '{clean_name}', sir."
         return False, f"Could not restart service '{clean_name}': {msg}"
-
-
-# ============================================================================
-# 7. BLUETOOTH CONTROLLER (WinRT Radio & Service Integration)
-# ============================================================================
 
 class BluetoothController(SystemAdminBase):
     """
@@ -575,11 +529,6 @@ class BluetoothController(SystemAdminBase):
             pass
 
         return False, f"Could not toggle Bluetooth: {out}"
-
-
-# ============================================================================
-# 8. DISPLAY & PROJECTION CONTROLLER
-# ============================================================================
 
 class DisplaySettingsController(SystemAdminBase):
     """
@@ -652,11 +601,6 @@ class DisplaySettingsController(SystemAdminBase):
             return True, f"Opened Display Settings to adjust brightness to {clamped}%, sir."
         except Exception:
             return False, f"Could not adjust brightness directly on this display."
-
-
-# ============================================================================
-# 9. STORAGE & SYSTEM MAINTENANCE CONTROLLER
-# ============================================================================
 
 class StorageMaintenanceController(SystemAdminBase):
     """
@@ -731,11 +675,6 @@ class StorageMaintenanceController(SystemAdminBase):
         audit_logger.log("clean_temp_files", PermissionLevel.MODIFICATION, "SUCCESS", f"Cleaned {cleaned_count} items ({mb} MB)")
         return True, f"Cleaned {cleaned_count} temporary files, freeing approximately {mb} MB, sir."
 
-
-# ============================================================================
-# 10. SYSTEM SPECS & TELEMETRY CONTROLLER
-# ============================================================================
-
 class SystemSpecsController(SystemAdminBase):
     """Provides high-speed hardware telemetry and system specifications."""
 
@@ -777,11 +716,6 @@ class SystemSpecsController(SystemAdminBase):
             }
         except Exception as e:
             return {"error": str(e), "summary": f"Could not retrieve telemetry: {e}"}
-
-
-# ============================================================================
-# 11. WINDOWS SETTINGS DIRECT NAVIGATOR (ms-settings: Deep Links)
-# ============================================================================
 
 class WindowsSettingsNavigator(SystemAdminBase):
     """
@@ -854,11 +788,6 @@ class WindowsSettingsNavigator(SystemAdminBase):
             except Exception as e2:
                 return False, f"Could not open Windows Settings page: {e2}"
 
-
-# ============================================================================
-# 12. FACADE: SystemAdminEngine (Unified OOP Entrypoint)
-# ============================================================================
-
 class SystemAdminEngine:
     """
     Primary OOP Facade for Windows System Administration and PowerShell Sandboxing.
@@ -876,12 +805,10 @@ class SystemAdminEngine:
         self._specs = SystemSpecsController(self._sandbox)
         self._settings_nav = WindowsSettingsNavigator()
 
-    # ── Sandboxed PowerShell Execution ──────────────────────────────────────
     def run_powershell(self, script: str, timeout_sec: int = 15, cwd: Optional[str] = None, as_json: bool = False) -> tuple[bool, Any]:
         """Executes custom script through the safety sandbox."""
         return self._sandbox.execute(script, timeout_sec=timeout_sec, cwd=cwd, as_json=as_json)
 
-    # ── Setting Toggles ─────────────────────────────────────────────────────
     def toggle_setting(self, setting_name: str, state: Optional[bool] = None) -> tuple[bool, str]:
         """
         Intelligently toggles a named system setting on or off.
@@ -927,7 +854,6 @@ class SystemAdminEngine:
 
         return False, f"Unrecognized setting '{setting_name}'. Supported: dark_mode, transparency, wifi, bluetooth, dns, recycle_bin, taskbar."
 
-    # ── High-Level Action Helpers ───────────────────────────────────────────
     def lock_pc(self) -> tuple[bool, str]:
         return self._power.lock_workstation()
 
@@ -995,7 +921,6 @@ class SystemAdminEngine:
             return True, f"Service '{st['display_name']}': {st['status']}"
         return False, f"Unknown service action '{action}'. Use start, stop, restart, or status."
 
-    # ── Dynamic PowerShell Command Synthesizer ──────────────────────────────
     def synthesize_and_run_powershell(self, task_description: str) -> tuple[bool, str]:
         """
         Dynamically synthesizes a concise, safe PowerShell command via LLM,
@@ -1078,7 +1003,7 @@ class SystemAdminEngine:
             return True, f"Command executed successfully with no output, sir."
         return True, clean_out
 
-
-
 # Singleton instance
-system_admin_engine = SystemAdminEngine()
+system_control = SystemAdminEngine()
+system_admin_engine = system_control
+SystemControl = SystemAdminEngine

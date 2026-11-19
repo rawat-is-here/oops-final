@@ -1,7 +1,4 @@
-"""
-JARVIS Execution Verifier: Post-action state verification and truth checking.
-Ensures JARVIS never claims an action succeeded without verifying ground truth.
-"""
+import os
 import time
 import psutil
 from jarvis.engines.audio_engine import audio_engine
@@ -10,7 +7,6 @@ from jarvis.engines.os_engine import os_engine
 
 class Verifier:
     def verify_app_running(self, app_name: str, timeout: float = 3.0) -> bool:
-        """Check process table to confirm app is actually running."""
         app_lower = app_name.lower().strip()
         stems = [app_lower]
         if "chrome" in app_lower:
@@ -41,7 +37,6 @@ class Verifier:
         return False
 
     def verify_app_closed(self, app_name: str, timeout: float = 2.0) -> bool:
-        """Check that no visible window remains for target app."""
         start = time.time()
         while time.time() - start < timeout:
             win = os_engine.find_window(app_name)
@@ -51,7 +46,6 @@ class Verifier:
         return False
 
     def verify_audio_state(self, expected_muted: bool = None, expected_volume: int = None) -> bool:
-        """Verify audio mute and/or volume percentage."""
         if expected_muted is not None:
             if audio_engine.is_muted() != expected_muted:
                 return False
@@ -62,7 +56,6 @@ class Verifier:
         return True
 
     def verify_browser_navigation(self, expected_url_fragment: str = "", timeout: float = 4.0) -> bool:
-        """Verify browser navigated to expected destination."""
         if not browser_engine._active_page or browser_engine._active_page.is_closed():
             return False
         start = time.time()
@@ -79,7 +72,6 @@ class Verifier:
         return False
 
     def verify_active_tab(self, expected_index: int) -> bool:
-        """Verify the active tab corresponds to expected index."""
         tabs = browser_engine.list_tabs()
         for t in tabs:
             if t["index"] == expected_index:
@@ -87,13 +79,9 @@ class Verifier:
         return False
 
     def verify_file_exists(self, file_path: str) -> bool:
-        """Verify that target file exists on disk."""
-        import os
         return os.path.isfile(file_path)
 
     def verify_directory_created(self, dir_path: str) -> bool:
-        """Verify that target directory exists on disk."""
-        import os
         return os.path.isdir(dir_path)
 
 verifier = Verifier()

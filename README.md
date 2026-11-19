@@ -49,7 +49,7 @@ R-CHER includes a pre-packaged, clean **10 MB distribution archive** (`R-CHER.zi
 * **Ambient Noise Calibration**: Automatically measures microphone RMS noise floor on startup to prevent audio feedback or premature cutoffs.
 
 ### 2. 💻 Deep Windows & Hardware Administration (PowerShell Sandbox)
-* **Instant System Telemetry**: Sub-millisecond (<0.1ms) queries for internal IP address, default gateway / router IP, active DNS servers, and system uptime.
+* **Instant System Stats & Health**: Sub-millisecond (<0.1ms) queries for internal IP address, default gateway / router IP, active DNS servers, and system uptime.
 * **Network & Port Inspection**: Real-time listing of active listening TCP ports, established network connections, and nearby Wi-Fi network scanning (`netsh`).
 * **Hardware Device Trees**: Enumerate connected USB devices, audio/media endpoints, and GPU/video controllers.
 * **Dynamic PowerShell Synthesizer**: Unhandled administrative tasks are dynamically converted into safe 1–2 line PowerShell commands and executed inside a threat-isolated sandbox (`PowerShellSandbox`).
@@ -61,7 +61,7 @@ R-CHER includes a pre-packaged, clean **10 MB distribution archive** (`R-CHER.zi
 * **Power Session Management**: Lock workstation, put PC to sleep, schedule shutdown/restart, or cancel scheduled power events.
 
 ### 4. 👁️ Semantic Screen Perception ("Vision")
-* **Active Window Inspection**: Reads and summarizes the live text and controls of the currently active window using Windows UI Automation (`ui_tree_engine.py`).
+* **Active Window Inspection**: Reads and summarizes the live text and controls of the currently active window using Windows UI Automation (`screen_control.py`).
 * **Non-Invasive**: No heavy screen recording or cloud image uploads; extracts the semantic tree directly from the running OS window.
 
 ### 5. 📁 Intelligent File Navigation & Spatial Memory

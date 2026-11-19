@@ -1,8 +1,3 @@
-"""
-R-CHER Futuristic HUD — Circular OOPs Aesthetic Interface (CustomTkinter)
-Frameless Transparent Floating Window, Deep Obsidian & Neon Violet Design,
-Concentric Radar Rings, Asymmetric Violet Arc, Live Telemetry & Glassmorphic Cards.
-"""
 import os
 import time
 import math
@@ -15,8 +10,8 @@ from PIL import Image, ImageTk
 import customtkinter as ctk
 import tkinter as tk
 from jarvis.config.settings import HUD_INACTIVITY_TIMEOUT_SECONDS
-from jarvis.config.security_policy import security_manager, PermissionLevel
-from jarvis.memory.audit_logger import audit_logger
+from jarvis.config.security import security_manager, PermissionLevel
+from jarvis.memory.activity_logger import audit_logger
 from jarvis.perception.voice_output import voice_output
 from jarvis.perception.voice_input import voice_input
 from jarvis.core.brain import brain

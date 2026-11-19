@@ -1,24 +1,3 @@
-"""
-R-CHER File Intelligence Engine — OOP C++ Architecture
-=======================================================
-Designed following C++ OOP principles:
-  - ABSTRACTION    : FileEngineBase ABC defines the pure virtual interface
-  - ENCAPSULATION  : Private/protected members (_authorized_dirs, _SKIP_DIRS)
-  - INHERITANCE    : Specialised subclasses inherit from FileEngineBase
-  - POLYMORPHISM   : FileEngine façade dispatches at runtime via type hierarchy
-
-Class Hierarchy (mirrors a C++ pure-virtual class tree):
-  FileEngineBase          ← abstract base  (like C++ ABC with pure virtuals)
-    ├─ FileNavigator      ← directory traversal, path resolution, listing
-    ├─ FileSearchEngine   ← fuzzy search, metadata, indexing
-    ├─ DocumentReader     ← PDF / DOCX / TXT / Markdown extraction + summary
-    ├─ MediaFileHandler   ← open audio / video / images in native apps
-    ├─ CodeFileHandler    ← open code / scripts in VS Code / editor
-    └─ FileOperationsEngine ← copy, move, rename, delete, create, watch, tree
-
-  FileEngine (Façade/Composite) ← single import point, owns all subsystems
-"""
-
 from __future__ import annotations
 
 import os
@@ -36,13 +15,10 @@ import pymupdf
 import docx
 
 from jarvis.config.settings import AUTHORIZED_DIRECTORIES
-from jarvis.config.security_policy import security_manager, PermissionLevel
-from jarvis.memory.audit_logger import audit_logger
+from jarvis.config.security import security_manager, PermissionLevel
+from jarvis.memory.activity_logger import audit_logger
 from jarvis.memory.db import get_db_connection
 
-# ─────────────────────────────────────────────────────────────────────────────
-# MODULE-LEVEL CONSTANTS  (encapsulated, not leaked to callers)
-# ─────────────────────────────────────────────────────────────────────────────
 _SKIP_DIRS: frozenset[str] = frozenset({
     "node_modules", "__pycache__", "venv", ".venv", ".git", ".idea", "dist", "build",
     "$recycle.bin", "$winreagent", "system volume information", "windows", "appdata", "config.msi",
@@ -50,10 +26,6 @@ _SKIP_DIRS: frozenset[str] = frozenset({
     "xampp", "mingw", "python314", "site-packages", "virtual machines"
 })
 
-
-# ─────────────────────────────────────────────────────────────────────────────
-# ABSTRACT BASE CLASS  —  Pure Virtual Interface (C++ ABC equivalent)
-# ─────────────────────────────────────────────────────────────────────────────
 class FileEngineBase(ABC):
     """
     Abstract interface for all file-engine subsystems.
@@ -81,10 +53,7 @@ class FileEngineBase(ABC):
         """Pure virtual: return the human-readable name of this subsystem."""
         ...
 
-
-# ─────────────────────────────────────────────────────────────────────────────
 # 1. FileNavigator  —  Directory traversal, path resolution, listing
-# ─────────────────────────────────────────────────────────────────────────────
 class FileNavigator(FileEngineBase):
     """
     Handles directory traversal, path aliasing, and listing.
@@ -417,10 +386,7 @@ class FileNavigator(FileEngineBase):
         return {"filename": fname, "path": file_path, "ext": ext,
                 "is_file": os.path.isfile(file_path), "is_dir": os.path.isdir(file_path), **stat_d}
 
-
-# ─────────────────────────────────────────────────────────────────────────────
 # 2. FileSearchEngine  —  Fuzzy search + indexing
-# ─────────────────────────────────────────────────────────────────────────────
 class FileSearchEngine(FileEngineBase):
     """Fuzzy filename search, folder search, and SQLite-backed indexing."""
 
@@ -713,10 +679,7 @@ class FileSearchEngine(FileEngineBase):
     def compute_match_confidence(self, query: str, candidate_name: str) -> float:
         return self._compute_match_confidence(query, candidate_name)
 
-
-# ─────────────────────────────────────────────────────────────────────────────
 # 3. DocumentReader  —  PDF / DOCX / TXT reading + summarisation
-# ─────────────────────────────────────────────────────────────────────────────
 class DocumentReader(FileEngineBase):
     """Reads and summarises documents. Polymorphic dispatch by file extension."""
 
@@ -823,10 +786,7 @@ class DocumentReader(FileEngineBase):
         except Exception as e:
             return False, f"Failed to edit '{fname}': {e}"
 
-
-# ─────────────────────────────────────────────────────────────────────────────
 # 4. MediaFileHandler  —  Open audio / video / images in native apps
-# ─────────────────────────────────────────────────────────────────────────────
 class MediaFileHandler(FileEngineBase):
     """Polymorphic media opener: dispatch by MIME/extension category."""
 
@@ -865,10 +825,7 @@ class MediaFileHandler(FileEngineBase):
     def all_media_exts(self) -> frozenset[str]:
         return self._AUDIO_EXTS | self._IMAGE_EXTS | self._VIDEO_EXTS | self._DOC_EXTS
 
-
-# ─────────────────────────────────────────────────────────────────────────────
 # 5. CodeFileHandler  —  Open code / scripts in VS Code or fallback editor
-# ─────────────────────────────────────────────────────────────────────────────
 class CodeFileHandler(FileEngineBase):
     """Opens code and script files in VS Code (or fallback editor)."""
 
@@ -902,10 +859,7 @@ class CodeFileHandler(FileEngineBase):
     def is_code_file(self, ext: str) -> bool:
         return ext.lower() in self._CODE_EXTS
 
-
-# ─────────────────────────────────────────────────────────────────────────────
 # 6. FileOperationsEngine  —  Copy, move, rename, delete, create, watch
-# ─────────────────────────────────────────────────────────────────────────────
 class FileOperationsEngine(FileEngineBase):
     """Handles all mutating file/folder operations."""
 
@@ -1101,10 +1055,7 @@ class FileOperationsEngine(FileEngineBase):
         t.start()
         return t
 
-
-# ─────────────────────────────────────────────────────────────────────────────
 # 7. FileContextTracker  —  Context & State Management (OOP C++ Design)
-# ─────────────────────────────────────────────────────────────────────────────
 class FileContextTracker(FileEngineBase):
     """
     Context & State Management for File Intelligence.
@@ -1205,10 +1156,7 @@ class FileContextTracker(FileEngineBase):
             parts.append(f"Active Focused Folder: \"{self._last_focused_folder}\"")
         return "\n".join(parts)
 
-
-# ─────────────────────────────────────────────────────────────────────────────
 # 8. FileAnaphoraResolver  —  Anaphoric Reference Resolution Engine
-# ─────────────────────────────────────────────────────────────────────────────
 class FileAnaphoraResolver(FileEngineBase):
     """
     Anaphoric Reference Resolution Engine.
@@ -1329,10 +1277,7 @@ class FileAnaphoraResolver(FileEngineBase):
 
         return None
 
-
-# ─────────────────────────────────────────────────────────────────────────────
 # MODULE-LEVEL SINGLETONS for internal cross-references between subsystems
-# ─────────────────────────────────────────────────────────────────────────────
 FileEngineBase._init_authorized_dirs()
 _navigator = FileNavigator()
 _searcher = FileSearchEngine()
@@ -1340,10 +1285,7 @@ _code_handler = CodeFileHandler()
 _context_tracker = FileContextTracker()
 _anaphora_resolver = FileAnaphoraResolver()
 
-
-# ─────────────────────────────────────────────────────────────────────────────
 # FAÇADE  —  FileEngine  (Composite / Façade Pattern)
-# ─────────────────────────────────────────────────────────────────────────────
 class FileEngine:
     """
     Single import point for all file operations.
@@ -1364,7 +1306,6 @@ class FileEngine:
         self._anaphora = _anaphora_resolver
         self._anaphora_resolver = _anaphora_resolver
 
-    # ── Context & Anaphora Memory Management ──────────────────────────────────
     def record_files_found(self, files: list[dict], folder: str = "", query: str = "") -> None:
         self._context.record_files_found(files, folder=folder, query=query)
 
@@ -1380,7 +1321,6 @@ class FileEngine:
     def get_context_summary(self) -> str:
         return self._context.get_context_summary()
 
-    # ── FileNavigator ─────────────────────────────────────────────────────────
     def resolve_folder_path(self, folder_name: str) -> str:
         return self._nav.resolve_folder_path(folder_name)
 
@@ -1396,7 +1336,6 @@ class FileEngine:
     def get_file_metadata(self, file_path: str) -> dict:
         return self._nav.get_file_metadata(file_path)
 
-    # ── FileSearchEngine ──────────────────────────────────────────────────────
     def compute_match_confidence(self, query: str, candidate_name: str) -> float:
         return self._search._compute_match_confidence(query, candidate_name)
 
@@ -1449,7 +1388,6 @@ class FileEngine:
     def index_files(self) -> int:
         return self._search.index_files()
 
-    # ── DocumentReader ────────────────────────────────────────────────────────
     def read_document(self, file_path: str) -> dict:
         return self._doc.read_document(file_path)
 
@@ -1461,7 +1399,6 @@ class FileEngine:
         return self._doc.edit_file(filename_or_query, folder_path=folder_path, target_block=target_block,
                                    replacement_block=replacement_block, append_text=append_text, instruction=instruction)
 
-    # ── Smart file open (polymorphic dispatch with Anaphora Resolution) ──────
     def open_file(self, filename_or_query: str, folder_path=None, force_editor: bool = False,
                   min_confidence: float = 0.50) -> tuple[bool, str]:
         """
@@ -1532,7 +1469,6 @@ class FileEngine:
         return self.open_file(filename_or_query, folder_path=folder_path,
                               force_editor=True, min_confidence=min_confidence)
 
-    # ── FileOperationsEngine ──────────────────────────────────────────────────
     def open_folder(self, folder_query_or_path: str, min_confidence: float = 0.50) -> tuple[bool, str]:
         return self._ops.open_folder(folder_query_or_path, min_confidence=min_confidence)
 
@@ -1556,7 +1492,6 @@ class FileEngine:
 
     def watch_folder(self, path: str, callback, interval: float = 2.0):
         return self._ops.watch_folder(path, callback, interval=interval)
-
 
 # Primary singleton — the only object external modules need to import
 file_engine = FileEngine()

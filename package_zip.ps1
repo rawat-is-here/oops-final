@@ -27,12 +27,14 @@ $tempFolder = Join-Path $env:TEMP "rcher_pkg_$(Get-Random)"
 New-Item -ItemType Directory -Path $tempFolder | Out-Null
 
 try {
-    # Copy files excluding .venv, .git, etc.
-    Get-ChildItem -Path $ScriptDir -Exclude ".venv", ".git" | ForEach-Object {
+    # Copy files excluding .venv, .git, *.zip, etc.
+    Get-ChildItem -Path $ScriptDir -Exclude ".venv", ".git", "*.zip" | ForEach-Object {
         Copy-Item -Path $_.FullName -Destination $tempFolder -Recurse -Force
     }
 
     [System.IO.Compression.ZipFile]::CreateFromDirectory($tempFolder, $ZipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+    # Also update repository copy for git
+    Copy-Item -Path $ZipPath -Destination (Join-Path $ScriptDir "R-CHER.zip") -Force
     $zipSize = (Get-Item $ZipPath).Length / 1MB
     Write-Host ""
     Write-Host ("======================================================================") -ForegroundColor Green

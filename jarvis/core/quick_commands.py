@@ -1,11 +1,3 @@
-"""
-JARVIS / R-CHER Fast-Path Deterministic Intent Matcher.
-Provides ultra-low latency (<0.1ms) intent classification and plan synthesis
-for standard single-intent system, media, application, setting, and audio commands.
-
-Complex, compound, or conversational instructions are safely passed through to the Online LLM.
-"""
-
 import re
 from typing import Optional, List, Dict, Any
 
@@ -14,12 +6,10 @@ class FastIntentMatcher:
         self._compile_patterns()
 
     def _compile_patterns(self):
-        # ── Compound & Multi-intent Detection ──────────────────────────────
         # Detects if instruction is a multi-step compound command (e.g. "do X and do Y", commas with actions)
         self.compound_action_verbs = r'\b(?:open|launch|kholo|close|band|play|chalao|pause|roko|message|send|bhejo|draft|email|mute|unmute|search|download|lock|turn|switch|call|dial)\b'
         self.compound_splitters = r'\b(?:and\s+then|and\s+also|and|phir|aur|uske\s+baad)\b|,'
 
-        # ── 1. AUDIO & VOLUME PATTERNS (~75 patterns) ───────────────────────
         self.mute_patterns = re.compile(
             r'^(?:mute|mute\s+audio|mute\s+sound|mute\s+volume|mute\s+laptop|mute\s+pc|'
             r'silence|be\s+quiet|shut\s+up|cut\s+the\s+sound|audio\s+mute|sound\s+off|'
@@ -64,7 +54,6 @@ class FastIntentMatcher:
             r'awaz\s+ghatao|dheemi\s+karo|kam\s+karo\s+awaz)$', re.I
         )
 
-        # ── 2. MEDIA PLAYBACK CONTROLS (~80 patterns) ───────────────────────
         self.media_pause_patterns = re.compile(
             r'^(?:pause|pause\s+the\s+video|pause\s+video|pause\s+the\s+song|pause\s+song|'
             r'pause\s+music|pause\s+the\s+music|pause\s+playback|pause\s+audio|'
@@ -98,7 +87,6 @@ class FastIntentMatcher:
             r'pichla\s+song|purana\s+gaana)$', re.I
         )
 
-        # ── 3. SYSTEM SETTINGS & PERSONALIZATION (~75 patterns) ─────────────
         self.dark_mode_on_patterns = re.compile(
             r'^(?:turn\s+on\s+dark\s+mode|enable\s+dark\s+mode|activate\s+dark\s+mode|'
             r'switch\s+to\s+dark\s+mode|dark\s+mode\s+on|set\s+dark\s+mode|dark\s+theme|'
@@ -132,7 +120,6 @@ class FastIntentMatcher:
             r'laptop\s+ko\s+sula\s+do|sleep\s+mode\s+me\s+dalo)$', re.I
         )
 
-        # ── 4. NETWORK & WI-FI (~70 patterns) ───────────────────────────────
         self.wifi_on_patterns = re.compile(
             r'^(?:turn\s+on\s+wifi|enable\s+wifi|wifi\s+on|turn\s+on\s+wi-fi|enable\s+wi-fi|'
             r'turn\s+on\s+wireless|enable\s+wireless|connect\s+wifi|'
@@ -220,7 +207,6 @@ class FastIntentMatcher:
             r'net\s+speed\s+check\s+karo|net\s+check\s+karo)$', re.I
         )
 
-        # ── 4B. POWERSHELL & SYSTEM NETWORK / HARDWARE COMMANDS ─────────────
         self.listening_ports_patterns = re.compile(
             r'^(?:show\s+(?:listening\s+)?ports|list\s+(?:open\s+|listening\s+)?ports|'
             r'what\s+ports\s+are\s+listening|what\s+ports\s+are\s+open|listening\s+ports|'
@@ -287,7 +273,6 @@ class FastIntentMatcher:
             r'whoami|who\s+am\s+i\s+logged\s+in\s+as)$', re.I
         )
 
-        # ── 5. HARDWARE TELEMETRY & HEALTH PROBES (~70 patterns) ────────────
         self.battery_patterns = re.compile(
             r'^(?:battery|battery\s+status|battery\s+percentage|check\s+battery|how\s+much\s+battery|'
             r'what\s+is\s+my\s+battery|battery\s+health|is\s+laptop\s+charging|charging\s+status|'
@@ -336,7 +321,6 @@ class FastIntentMatcher:
             r'telemetry\s+batao|laptop\s+ka\s+status)$', re.I
         )
 
-        # ── 6. APPLICATION LIFECYCLE (OPEN / CLOSE) (~100 patterns) ─────────
         self.app_dict = {
             "chrome": ["chrome", "google chrome", "browser", "web browser", "google"],
             "code": ["vs code", "vscode", "code", "visual studio code"],
@@ -393,7 +377,6 @@ class FastIntentMatcher:
             r'^([a-zA-Z0-9_ -]+)\s+(?:ko\s+)?(?:band\s+karo|band\s+kardo|close\s+karo)$', re.I
         )
 
-        # ── 7. WINDOW MANIPULATION & SCROLLING (~60 patterns) ───────────────
         self.minimize_patterns = re.compile(
             r'^(?:minimize|minimize\s+window|minimize\s+this|minimize\s+app|hide\s+window|'
             r'minimize\s+karo|chota\s+karo|screen\s+minimize\s+karo)$', re.I
@@ -431,7 +414,6 @@ class FastIntentMatcher:
             r'running\s+apps\s+dikhao|open\s+apps\s+batao|running\s+tasks\s+batao)$', re.I
         )
 
-        # ── 7B. SEMANTIC SCREEN PERCEPTION & UI TREE (~40 patterns) ──────────
         self.read_screen_patterns = re.compile(
             r'^(?:(?:tell\s+me\s+)?what(?:\'s|s|\s+is)\s+(?:visible\s+|showing\s+|open\s+)?on\s+(?:the|my|this|current)?\s*(?:screen|scree|scren|scrin|display|dispaly)|'
             r'(?:tell\s+me\s+)?what\s+(?:do\s+you\s+see|can\s+you\s+see)\s+on\s+(?:the|my|this|current)?\s*(?:screen|scree|scren|scrin|display|dispaly)|'
@@ -452,7 +434,6 @@ class FastIntentMatcher:
             r'(?:\s+(?:of|in|for|on)\s+([a-zA-Z0-9_ -]+))?$', re.I
         )
 
-        # ── 8. BROWSER TABS & NAVIGATION (~65 patterns) ──────────────────────
         self.browser_close_tab_patterns = re.compile(
             r'^(?:close\s+tab|close\s+current\s+tab|close\s+this\s+tab|shut\s+tab|kill\s+tab|'
             r'close\s+the\s+tab|tab\s+band\s+karo|ye\s+tab\s+band\s+karo|is\s+tab\s+ko\s+band\s+karo)$', re.I
@@ -471,7 +452,6 @@ class FastIntentMatcher:
             r'^(?:browser\s+forward|go\s+forward|navigate\s+forward|forward\s+page|aage\s+jao|forward\s+karo)$', re.I
         )
 
-        # ── 9. FOLDER NAVIGATION (~70 patterns) ──────────────────────────────
         self.folder_shortcuts = {
             "desktop": ["desktop", "desktop folder"],
             "downloads": ["downloads", "downloads folder", "download folder"],
@@ -486,7 +466,6 @@ class FastIntentMatcher:
             r'^(.+?)\s+folder\s+(?:kholo|open\s+karo)$', re.I
         )
 
-        # ── 10. FILE OPERATIONS & ANAPHORA (~60 patterns) ───────────────────
         self.open_downloaded_file_patterns = re.compile(
             r'^(?:open\s+downloaded\s+file|open\s+the\s+downloaded\s+file|open\s+latest\s+download|'
             r'open\s+the\s+download|open\s+recent\s+download|open\s+that\s+file|open\s+the\s+file|'
@@ -505,7 +484,6 @@ class FastIntentMatcher:
             r'desktop\s+pe\s+kya\s+files\s+hain|desktop\s+ki\s+files\s+batao)$', re.I
         )
 
-        # ── 11. TIME, ALARMS & WEATHER (~50 patterns) ───────────────────────
         self.list_alarms_patterns = re.compile(
             r'^(?:list\s+alarms|show\s+my\s+alarms|what\s+alarms\s+are\s+set|active\s+alarms|'
             r'show\s+alarms|alarm\s+list|alarm\s+dikhao|active\s+alarm\s+batao)$', re.I
@@ -532,7 +510,6 @@ class FastIntentMatcher:
             r'mausam\s+kaisa\s+hai|aaj\s+ka\s+mausam|weather\s+batao)$', re.I
         )
 
-        # ── 12. WHATSAPP VOICE & VIDEO CALLING (~60 patterns) ───────────────
         self.whatsapp_video_call_regex = re.compile(
             r'^(?:whatsapp\s+)?video\s+call\s+lagao\s+([a-zA-Z0-9_ -]+?)(?:\s+ko)?$|'
             r'^([a-zA-Z0-9_ -]+?)\s+(?:ko\s+)?(?:whatsapp\s+)?video\s+call\s+(?:karo|kardo|lagao|lagado)$|'
@@ -549,7 +526,6 @@ class FastIntentMatcher:
             r'^(?:call|make\s+a\s+call\s+to|audio\s+call(?:\s+to)?|voice\s+call(?:\s+to)?|phone)\s+([a-zA-Z0-9_ -]+?)(?:\s+on\s+whatsapp)?$', re.I
         )
 
-        # ── 13. GREETINGS & CASUAL REFLEXES (~40 patterns) ──────────────────
         self.greetings_patterns = re.compile(
             r'^(?:hello|hi|hey|hey\s+there|hey\s+archer|hey\s+jarvis|good\s+morning|'
             r'good\s+evening|good\s+afternoon|namaste|kaise\s+ho|kya\s+haal\s+hai|'
@@ -606,7 +582,6 @@ class FastIntentMatcher:
 
         t_low = text.lower().strip()
 
-        # ── 1. Audio / Volume Reflexes ──────────────────────────────────────
         if self.mute_patterns.match(t_low):
             return [{"action": "audio_mute", "label": "Mute audio"}]
 
@@ -625,7 +600,6 @@ class FastIntentMatcher:
         if self.volume_down_patterns.match(t_low):
             return [{"action": "audio_set_volume", "target": 30, "label": "Lower volume to 30%"}]
 
-        # ── 2. Media Playback Reflexes ──────────────────────────────────────
         if self.media_pause_patterns.match(t_low):
             return [{"action": "media_control", "command": "pause", "label": "Pause media"}]
 
@@ -649,7 +623,6 @@ class FastIntentMatcher:
             song = m_sp.group(1).strip()
             return [{"action": "play_media", "target": song, "platform": "spotify", "label": f"Play {song} on Spotify"}]
 
-        # ── 3. System Settings & Personalization ────────────────────────────
         if self.dark_mode_on_patterns.match(t_low):
             return [{"action": "system_setting_toggle", "setting": "dark_mode", "state": True, "label": "Enable Dark Mode"}]
 
@@ -662,7 +635,6 @@ class FastIntentMatcher:
         if self.sleep_system_patterns.match(t_low):
             return [{"action": "sleep_system", "label": "Sleep workstation"}]
 
-        # ── 4. Network & Wi-Fi Reflexes ─────────────────────────────────────
         if self.wifi_on_patterns.match(t_low):
             return [{"action": "system_setting_toggle", "setting": "wifi", "state": True, "label": "Enable Wi-Fi"}]
 
@@ -731,7 +703,6 @@ class FastIntentMatcher:
         if self.whoami_patterns.match(t_low):
             return [{"action": "system_admin_command", "command": "whoami", "label": "Get current logged in user"}]
 
-        # ── 5. Hardware Telemetry & Health Probes ───────────────────────────
         if self.battery_patterns.match(t_low):
             return [{"action": "get_battery_status", "label": "Check battery status"}]
 
@@ -783,7 +754,6 @@ class FastIntentMatcher:
         if self.telemetry_overview_patterns.match(t_low):
             return [{"action": "get_system_telemetry", "target": "overview", "label": "Check system telemetry"}]
 
-        # ── 6. Application Lifecycle (Open / Close) ─────────────────────────
         if self.browser_close_tab_patterns.match(t_low):
             return [{"action": "browser_close_tab", "label": "Close browser tab"}]
 
@@ -832,7 +802,6 @@ class FastIntentMatcher:
                     if raw_app in aliases:
                         return [{"action": "open_folder", "target": hub_key, "label": f"Open {hub_key} folder"}]
 
-        # ── 7. Window Manipulation & Ergonomics ─────────────────────────────
         if self.minimize_patterns.match(t_low):
             return [{"action": "minimize_app", "target": "current", "label": "Minimize window"}]
 
@@ -864,7 +833,6 @@ class FastIntentMatcher:
             target = m.group(1).strip() if (m.groups() and m.group(1)) else "active"
             return [{"action": "get_window_ui_tree", "target": target, "label": f"Inspect {target} window UI tree"}]
 
-        # ── 8. Browser Navigation ───────────────────────────────────────────
         if self.browser_close_tab_patterns.match(t_low):
             return [{"action": "browser_close_tab", "label": "Close browser tab"}]
 
@@ -888,14 +856,12 @@ class FastIntentMatcher:
             query = m_search_yt.group(1).strip()
             return [{"action": "browser_search", "target": query, "engine": "youtube", "label": f"YouTube search for {query}"}]
 
-        # ── 9. Folder Navigation ────────────────────────────────────────────
         m_fld = self.folder_open_regex.match(t_low)
         if m_fld:
             fld_name = (m_fld.group(1) or m_fld.group(2) or "").strip()
             if fld_name and "file" not in fld_name:
                 return [{"action": "open_folder", "target": fld_name, "label": f"Open folder '{fld_name}'"}]
 
-        # ── 10. File Operations & Anaphora ──────────────────────────────────
         if self.open_downloaded_file_patterns.match(t_low):
             return [{"action": "open_file", "target": "that file", "label": "Open latest downloaded file"}]
 
@@ -907,7 +873,6 @@ class FastIntentMatcher:
         if self.list_desktop_files_patterns.match(t_low):
             return [{"action": "list_directory", "folder": "desktop", "label": "List files on desktop"}]
 
-        # ── 11. Time, Alarms & Weather ──────────────────────────────────────
         if self.open_clock_patterns.match(t_low):
             return [{"action": "open_clock_app", "label": "Open Clock"}]
 
@@ -930,7 +895,6 @@ class FastIntentMatcher:
             dur_str = f"{amt} {unit}"
             return [{"action": "set_timer", "duration": dur_str, "label": f"Set timer for {dur_str}"}]
 
-        # ── 12. WhatsApp Calling Reflexes ───────────────────────────────────
         m_vcall = self.whatsapp_video_call_regex.match(t_low)
         if m_vcall:
             raw_contact = next(g for g in m_vcall.groups() if g is not None).strip()
@@ -943,7 +907,6 @@ class FastIntentMatcher:
             if raw_contact and raw_contact.lower() not in ("me", "it", "off", "back"):
                 return [{"action": "call_whatsapp", "contact": raw_contact, "video": False, "label": f"WhatsApp Call {raw_contact}"}]
 
-        # ── 13. Casual Chit-Chat & Knowledge Fast Reflexes ──────────────────
         m_greet_p = self.greet_person_regex.match(t_low)
         if m_greet_p:
             p_name = next(g for g in m_greet_p.groups() if g is not None).strip()
@@ -973,4 +936,6 @@ class FastIntentMatcher:
 
 
 # Singleton instance
-fast_intent_matcher = FastIntentMatcher()
+quick_commands = FastIntentMatcher()
+fast_intent_matcher = quick_commands
+QuickCommands = FastIntentMatcher

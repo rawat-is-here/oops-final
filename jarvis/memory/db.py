@@ -1,6 +1,3 @@
-"""
-JARVIS Database Initialization & SQLite Connection Manager
-"""
 import sqlite3
 import threading
 from jarvis.config.settings import DB_PATH
@@ -8,7 +5,6 @@ from jarvis.config.settings import DB_PATH
 _local = threading.local()
 
 def get_db_connection() -> sqlite3.Connection:
-    """Thread-safe SQLite connection manager with resilient fallback for cloud-synced directories."""
     if not hasattr(_local, "conn") or _local.conn is None:
         conn = sqlite3.connect(str(DB_PATH), check_same_thread=False, timeout=30.0)
         conn.row_factory = sqlite3.Row
@@ -25,7 +21,6 @@ def get_db_connection() -> sqlite3.Connection:
     return _local.conn
 
 def init_db():
-    """Create essential schema if not existing."""
     conn = get_db_connection()
     with conn:
         conn.executescript("""

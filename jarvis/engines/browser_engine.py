@@ -1,8 +1,3 @@
-"""
-JARVIS Browser Automation Engine: High-reliability Google Chrome control via Playwright CDP.
-Supports tab management, structured DOM interaction, web search, page reading,
-and execution verification.
-"""
 import os
 import re
 import tempfile
@@ -14,8 +9,8 @@ from pathlib import Path
 from urllib.parse import quote_plus
 from playwright.sync_api import sync_playwright, Browser, BrowserContext, Page
 from jarvis.config.settings import CHROME_PATHS, DATA_DIR
-from jarvis.config.security_policy import security_manager, PermissionLevel
-from jarvis.memory.audit_logger import audit_logger
+from jarvis.config.security import security_manager, PermissionLevel
+from jarvis.memory.activity_logger import audit_logger
 
 class BrowserEngine:
     def __init__(self):

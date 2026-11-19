@@ -1,10 +1,3 @@
-"""
-JARVIS Window UI View Tree Engine: Semantic Screen Perception Without Heavy Computer Vision Models.
-Inspects native Windows applications, dialogs, and controls via dual-layer Windows UIAutomation (UIA)
-and Win32/MSAA hierarchy. Allows the cognitive agent to "see", read, click, and interact with desktop
-controls without requiring a slow/expensive Vision-Language Model.
-Adheres strictly to C++ OOP abstraction patterns.
-"""
 import abc
 import os
 import re
@@ -16,8 +9,8 @@ import win32process
 import win32service
 import psutil
 
-from jarvis.config.security_policy import security_manager, PermissionLevel
-from jarvis.memory.audit_logger import audit_logger
+from jarvis.config.security import security_manager, PermissionLevel
+from jarvis.memory.activity_logger import audit_logger
 from jarvis.engines.os_engine import os_engine
 from jarvis.engines.input_engine import input_engine
 
@@ -34,11 +27,6 @@ try:
 except ImportError:
     auto = None
     _UIA_AVAILABLE = False
-
-
-# ============================================================================
-# C++ OOP ARCHITECTURE: UI TREE ENGINE INTERFACE
-# ============================================================================
 
 class IUITreeEngine(abc.ABC):
     """Pure virtual interface for Windows Desktop UI Tree inspection and interaction."""
@@ -68,10 +56,7 @@ class IUITreeEngine(abc.ABC):
         """Focus a UI input field, optionally wipe stale text, and type new content."""
         pass
 
-
-# ============================================================================
 # WINDOWS DUAL-LAYER UI TREE ENGINE IMPLEMENTATION
-# ============================================================================
 
 class WindowsUITreeEngine(IUITreeEngine):
     """
@@ -260,7 +245,6 @@ class WindowsUITreeEngine(IUITreeEngine):
 
         elements = []
 
-        # ── 1. Layer 1: Windows UIAutomation Walk ────────────────────────────
         if self._uia_available and ctrl:
             try:
                 count = 0
@@ -307,7 +291,6 @@ class WindowsUITreeEngine(IUITreeEngine):
             except Exception as uia_err:
                 print(f"[UITreeEngine UIA Warning: {uia_err}]")
 
-        # ── 2. Layer 2: Win32 Fallback if UIA was blank ──────────────────────
         if not elements and hwnd:
             children = []
             def enum_cb(ch, _):
@@ -489,6 +472,7 @@ class WindowsUITreeEngine(IUITreeEngine):
         )
         return True, f"typed '{text}' into [{el['control_type']}: '{el['name']}'], sir."
 
-
 # Global Singleton Instance
-ui_tree_engine = WindowsUITreeEngine()
+screen_control = WindowsUITreeEngine()
+ui_tree_engine = screen_control
+ScreenControl = WindowsUITreeEngine

@@ -1,7 +1,3 @@
-"""
-JARVIS Windows Startup Execution Manager:
-Configures JARVIS (python main.py / JarvisHUD) to launch silently on laptop boot / user logon.
-"""
 import os
 import sys
 from pathlib import Path

@@ -1,7 +1,3 @@
-"""
-JARVIS Real-Time Weather Engine:
-Fetches live ground-truth weather data with zero external API keys needed.
-"""
 import urllib.request
 import urllib.parse
 import json

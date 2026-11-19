@@ -1,9 +1,3 @@
-"""
-JARVIS Media Engine: Intelligent multi-platform media playback and control.
-Supports native Spotify desktop, Spotify web player, YouTube, local video/audio playback,
-Windows System Media Transport Controls (SMTC) introspection, and WASAPI audio stream probing.
-Adheres strictly to C++ OOP abstraction patterns.
-"""
 import abc
 import os
 import re
@@ -13,16 +7,11 @@ import ctypes
 import subprocess
 import urllib.parse
 import urllib.request
-from jarvis.config.security_policy import security_manager, PermissionLevel
-from jarvis.memory.audit_logger import audit_logger
+from jarvis.config.security import security_manager, PermissionLevel
+from jarvis.memory.activity_logger import audit_logger
 from jarvis.memory.memory_manager import memory_manager
 from jarvis.engines.os_engine import os_engine
 from jarvis.engines.input_engine import input_engine
-
-
-# ============================================================================
-# C++ OOP ARCHITECTURE: MEDIA PROBING & SMTC CONTROLLER
-# ============================================================================
 
 class IAudioStreamProbe(abc.ABC):
     """Pure virtual interface for querying live audio streams across the OS."""
@@ -31,7 +20,6 @@ class IAudioStreamProbe(abc.ABC):
     def probe_streams(self) -> list[dict]:
         """Returns list of active audio streaming processes with peak levels."""
         pass
-
 
 class WasapiAudioProbe(IAudioStreamProbe):
     """Probes Windows Core Audio API (WASAPI) via pycaw for active audio meters."""
@@ -58,7 +46,6 @@ class WasapiAudioProbe(IAudioStreamProbe):
             pass
         return results
 
-
 class ISMTCSessionController(abc.ABC):
     """Pure virtual interface for Windows System Media Transport Controls."""
 
@@ -69,7 +56,6 @@ class ISMTCSessionController(abc.ABC):
     @abc.abstractmethod
     def execute_action(self, action: str) -> tuple[bool, str]:
         pass
-
 
 class WindowsSMTCController(ISMTCSessionController):
     """Controls WinRT System Media Transport Controls via PowerShell bridge."""
@@ -125,11 +111,6 @@ class WindowsSMTCController(ISMTCSessionController):
         except Exception as e:
             return False, str(e)
         return False, "SMTC execution failed"
-
-
-# ============================================================================
-# C++ OOP ARCHITECTURE: MEDIA ENGINE FACADE
-# ============================================================================
 
 class MediaEngine:
     VK_MAP = {
@@ -411,6 +392,5 @@ class MediaEngine:
             audit_logger.log("media_control", PermissionLevel.NORMAL_CONTROL, "SUCCESS", target=cmd)
             return True, label
         return False, f"Failed to execute media control: {cmd}"
-
 
 media_engine = MediaEngine()

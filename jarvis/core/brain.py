@@ -1,8 +1,3 @@
-"""
-JARVIS Core Cognitive Brain (Phase 2):
-Orchestrates UNDERSTAND -> PLAN -> CHECK PERMISSIONS -> EXECUTE -> OBSERVE -> VERIFY -> RESPOND.
-Coordinates OS, Audio, Browser, and Input engines with verified outcomes.
-"""
 import win32con
 import win32service
 # Ensure COM / desktop access is bound to the interactive desktop before any engine initializes COM
@@ -17,8 +12,8 @@ import time
 import json
 import datetime
 from pathlib import Path
-from jarvis.config.security_policy import security_manager, PermissionLevel
-from jarvis.memory.audit_logger import audit_logger
+from jarvis.config.security import security_manager, PermissionLevel
+from jarvis.memory.activity_logger import audit_logger
 from jarvis.memory.db import get_db_connection
 from jarvis.engines.audio_engine import audio_engine
 from jarvis.engines.os_engine import os_engine
@@ -26,11 +21,11 @@ from jarvis.engines.browser_engine import browser_engine
 from jarvis.engines.input_engine import input_engine
 from jarvis.engines.file_engine import file_engine
 from jarvis.engines.media_engine import media_engine
-from jarvis.engines.comm_engine import comm_engine
-from jarvis.engines.ui_tree_engine import ui_tree_engine
-from jarvis.engines.system_admin_engine import system_admin_engine
+from jarvis.engines.messaging import comm_engine
+from jarvis.engines.screen_control import ui_tree_engine
+from jarvis.engines.system_control import system_admin_engine
 from jarvis.memory.memory_manager import memory_manager
-from jarvis.core.workflow_orchestrator import workflow_orchestrator
+from jarvis.core.task_runner import workflow_orchestrator
 from jarvis.core.llm_provider import llm_manager
 from jarvis.perception.voice_output import voice_output
 from jarvis.core.planner import planner
@@ -163,14 +158,12 @@ class Brain:
 
         start_time = time.time()
         try:
-            # 1. UNDERSTAND & PLAN (Cognitive LLM Decomposition)
             plan = planner.decompose(instruction)
             if not plan:
                 reply = self._handle_conversation(instruction)
                 self._respond(reply)
                 return reply
 
-            # 2. EXECUTE & OBSERVE & VERIFY EACH STEP
             results = []
             for step in plan:
                 action = step["action"]
@@ -178,7 +171,7 @@ class Brain:
                 target = step.get("target", "")
 
                 if action == "self_solve_task":
-                    from jarvis.core.self_evolution import get_natural_acknowledgment
+                    from jarvis.core.auto_coder import get_natural_acknowledgment
                     ack_phrase = get_natural_acknowledgment()
                     self._notify(True, ack_phrase)
                     voice_output.speak(ack_phrase)
@@ -193,8 +186,7 @@ class Brain:
                     if recovered:
                         results[-1] = (step, True, recovery_note)
                     else:
-                        # AGENTIC SELF-EVOLUTION: If built-in action failed, solve it
-                        from jarvis.core.self_evolution import self_evolution_engine, get_natural_acknowledgment
+                        from jarvis.core.auto_coder import self_evolution_engine, get_natural_acknowledgment
                         ack_phrase = get_natural_acknowledgment()
                         self._notify(True, ack_phrase)
                         voice_output.speak(ack_phrase)
@@ -211,7 +203,6 @@ class Brain:
             duration_ms = int((time.time() - start_time) * 1000)
             self._record_task_history(instruction, plan, results, duration_ms)
 
-            # 3. SYNTHESIZE RESPONSE
             reply = self._synthesize_response(results, instruction)
             self._respond(reply)
             return reply
@@ -229,7 +220,6 @@ class Brain:
         action = step["action"]
         target = step.get("target")
 
-        # Audio Actions
         if action == "audio_mute":
             ok = audio_engine.mute()
             verified = verifier.verify_audio_state(expected_muted=True)
@@ -257,7 +247,6 @@ class Brain:
             ok, note = media_engine.control(str(cmd))
             return ok, note
 
-        # Communication & Messaging Actions
         elif action == "draft_email":
             recip = step.get("recipient") or step.get("target") or ""
             subj = step.get("subject", "")
@@ -286,7 +275,6 @@ class Brain:
             ok, note = comm_engine.send_telegram(contact=contact, message=msg, auto_send=auto_send)
             return ok, note
 
-        # Application Actions
         elif action == "open_app":
             ok = os_engine.launch_app(str(target))
             resolved_name = getattr(os_engine, "last_launched_name", target)
@@ -369,7 +357,6 @@ class Brain:
             titles_str = f" ({', '.join(titles[:4])}{'...' if len(titles) > 4 else ''})" if titles else ""
             return True, f"there are currently {count} active window{'s' if count != 1 else ''}{titles_str}"
 
-        # ── Semantic Screen Perception & UI View Tree Actions ─────────────
         elif action in ("get_window_ui_tree", "get_ui_tree", "inspect_window_tree"):
             win_q = str(target or "active")
             res = ui_tree_engine.get_window_tree(win_q)
@@ -404,15 +391,15 @@ class Brain:
             count = len(tasks)
             return True, f"there are currently {count} processes running ({len(unique_tasks)} unique tasks)"
 
-        elif action == "get_system_telemetry":
-            from jarvis.engines.telemetry_engine import telemetry_engine
+        elif action in ("get_system_telemetry", "get_system_stats"):
+            from jarvis.engines.system_stats import system_stats
             query_ctx = step.get("target") or step.get("focus") or step.get("label") or ""
-            res = telemetry_engine.get_telemetry(query=str(query_ctx))
+            res = system_stats.get_telemetry(query=str(query_ctx))
             return res["success"], res["summary"]
 
         elif action == "get_battery_status":
-            from jarvis.engines.telemetry_engine import telemetry_engine
-            res = telemetry_engine.get_telemetry(query="battery")
+            from jarvis.engines.system_stats import system_stats
+            res = system_stats.get_telemetry(query="battery")
             return res["success"], res["summary"]
 
         elif action == "get_weather":
@@ -446,7 +433,6 @@ class Brain:
             closed = os_engine.close_unnecessary_apps(keep)
             return True, f"closed {len(closed)} unnecessary applications"
 
-        # Browser Actions
         elif action == "browser_open_url":
             meta = browser_engine.open_url(str(target), new_tab=False)
             verified = meta.get("verified", False)
@@ -587,7 +573,6 @@ class Brain:
                 return True, f"saved current webpage as {res['filename']} in your Downloads folder"
             return False, res.get("error", "could not save webpage content")
 
-        # Preference & Memory Actions
         elif action == "save_preference":
             pkey = step["key"]
             pval = step["value"]
@@ -599,7 +584,6 @@ class Brain:
             formatted = "; ".join([f"{k}: {v}" for k, v in prefs.items()])
             return True, f"Your stored preferences are: {formatted}"
 
-        # File & Folder Intelligence Actions
         elif action == "open_folder":
             target = step.get("target") or step.get("folder") or ""
             ok, note = file_engine.open_folder(str(target), min_confidence=0.50)
@@ -636,7 +620,6 @@ class Brain:
             else:
                 return False, f"No matching file found for '{query}' (confidence score below 50%)."
 
-        # File Intelligence Actions
         elif action == "find_and_summarize_latest":
             query = step.get("query", "")
             ext = step.get("ext", None)
@@ -764,7 +747,6 @@ class Brain:
             )
             return ok, note
 
-        # ── NEW: OOP File Navigation Actions (C++ hierarchy) ─────────────────
         elif action == "list_directory":
             folder = step.get("folder") or step.get("target") or "desktop"
             result = file_engine.list_directory(str(folder))
@@ -898,7 +880,6 @@ class Brain:
             ok, note = file_engine.delete_file(str(tgt), permanent=permanent)
             return ok, note
 
-        # Alarm, Timer & Clock Actions
         elif action == "set_alarm":
             from jarvis.engines.alarm_engine import alarm_engine
             target_str = str(target or step.get("time") or "")
@@ -926,16 +907,15 @@ class Brain:
             ok, note = alarm_engine.open_clock_app()
             return ok, note
 
-        # Self-Evolution & Code Synthesis Actions (Restricted to 'Scratch se')
         elif action == "self_write_code":
-            from jarvis.core.self_evolution import self_evolution_engine
+            from jarvis.core.auto_coder import self_evolution_engine
             rel_path = step.get("path") or step.get("target") or "extensions/custom_task.py"
             code = step.get("code", "")
             res = self_evolution_engine.write_code_file(rel_path, code)
             return res["success"], res.get("message") or res.get("error", "Write failed")
 
         elif action == "self_edit_code":
-            from jarvis.core.self_evolution import self_evolution_engine
+            from jarvis.core.auto_coder import self_evolution_engine
             rel_path = step.get("path") or step.get("target")
             target_blk = step.get("target_block", "")
             repl_blk = step.get("replacement_block", "")
@@ -943,19 +923,18 @@ class Brain:
             return res["success"], res.get("message") or res.get("error", "Edit failed")
 
         elif action == "self_run_script":
-            from jarvis.core.self_evolution import self_evolution_engine
+            from jarvis.core.auto_coder import self_evolution_engine
             target = step.get("path") or step.get("target")
             args = step.get("args", [])
             ok, out = self_evolution_engine.execute_custom_script(target, args)
             return ok, out
 
         elif action == "self_solve_task":
-            from jarvis.core.self_evolution import self_evolution_engine
+            from jarvis.core.auto_coder import self_evolution_engine
             task_desc = step.get("task") or step.get("target") or str(step)
             ok, out = self_evolution_engine.autonomously_solve_unhandled_task(task_desc)
             return ok, out
 
-        # ── System Administration & Sandboxed PowerShell Actions ─────────────
         elif action == "system_setting_toggle":
             setting = step.get("setting") or step.get("target") or ""
             state = step.get("state")
@@ -1197,7 +1176,6 @@ class Brain:
                 if not any(clean_n.lower().endswith(p) for p in (", sir.", ". sir.", " sir")):
                     return f"{clean_n}, sir."
                 return clean_n
-            # ── OOP File Navigation Responses ─────────────────────────────────
             if action == "list_directory" and ok:
                 return note.strip()
             if action == "get_recent_files" and ok:
@@ -1219,7 +1197,7 @@ class Brain:
                     if not clean_note or clean_note.startswith("Script '"):
                         if any(w in original_instruction.lower() for w in ("screen", "scree", "window", "read", "display")):
                             try:
-                                from jarvis.engines.ui_tree_engine import ui_tree_engine
+                                from jarvis.engines.screen_control import ui_tree_engine
                                 live_content = ui_tree_engine.read_window_content("active")
                                 if live_content and not live_content.startswith("No active window"):
                                     return self._synthesize_response([({"action": "read_window_content"}, True, live_content)], original_instruction)

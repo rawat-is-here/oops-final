@@ -1,9 +1,3 @@
-"""
-JARVIS Conversation Session & Context Manager:
-Maintains multi-turn conversational context across runs,
-persists human-readable and structured logs inside the "Conversations" directory,
-and feeds conversational memory into the LLM reasoning core.
-"""
 import os
 import json
 import datetime
@@ -24,25 +18,17 @@ class ConversationManager:
         return CONVERSATIONS_DIR / f"conversation_{today_str}.md"
 
     def _load_session_context(self):
-        """Load recent turns from current session file so JARVIS retains context on startup."""
         if self.session_file.exists():
             try:
                 with open(self.session_file, "r", encoding="utf-8") as f:
                     data = json.load(f)
                     if isinstance(data, list):
-                        # Keep up to the last 20 turns
                         self.history = data[-20:]
             except Exception as e:
                 print(f"[ConversationManager Load Error] {e}")
                 self.history = []
 
     def record_turn(self, role: str, content: str):
-        """
-        Record a turn (role: 'user' or 'assistant') in:
-        1. In-memory history buffer
-        2. Persistent session file: Conversations/conversation_current.json
-        3. Human-readable Markdown log: Conversations/conversation_YYYY-MM-DD.md
-        """
         if not content or not content.strip():
             return
 
@@ -53,42 +39,33 @@ class ConversationManager:
             "content": content.strip()
         }
         self.history.append(turn_data)
-        # Keep maximum 20 turns in memory to avoid token overflow
         if len(self.history) > 20:
             self.history = self.history[-20:]
 
-        # 1. Update JSON session file
         try:
             with open(self.session_file, "w", encoding="utf-8") as f:
                 json.dump(self.history, f, indent=2, ensure_ascii=False)
         except Exception as e:
-            print(f"[ConversationManager JSON Save Error] {e}")
+            print(f"[ConversationManager Session Write Error] {e}")
 
-        # 2. Append to daily Markdown log
         try:
             md_path = self._get_daily_md_path()
-            speaker = "JARVIS" if role_normalized == "assistant" else "User"
-            entry = f"### [{turn_data['timestamp']}] {speaker}\n{turn_data['content']}\n\n"
+            file_exists = md_path.exists()
             with open(md_path, "a", encoding="utf-8") as f:
-                f.write(entry)
+                if not file_exists:
+                    f.write(f"# R-CHER Conversation Log — {datetime.datetime.now().strftime('%Y-%m-%d')}\n\n")
+                speaker = "R-CHER" if role_normalized == "assistant" else "User"
+                f.write(f"**[{turn_data['timestamp']}] {speaker}:**\n{turn_data['content']}\n\n")
         except Exception as e:
-            print(f"[ConversationManager MD Save Error] {e}")
+            print(f"[ConversationManager Markdown Write Error] {e}")
 
-    def get_context_messages(self, max_turns: int = 10) -> list[dict]:
-        """
-        Returns recent messages formatted for OpenAI/Groq chat completions API:
-        [{"role": "user"|"assistant", "content": "..."}]
-        """
-        recent = self.history[-max_turns:]
-        return [{"role": t["role"], "content": t["content"]} for t in recent]
-
-    def clear_session(self):
-        """Reset current active memory session."""
-        self.history = []
-        if self.session_file.exists():
-            try:
-                os.remove(self.session_file)
-            except Exception:
-                pass
+    def get_context_messages(self, max_turns: int = 8) -> list[dict]:
+        messages = []
+        for turn in self.history[-max_turns:]:
+            messages.append({
+                "role": turn["role"],
+                "content": turn["content"]
+            })
+        return messages
 
 conversation_manager = ConversationManager()

@@ -1,9 +1,3 @@
-"""
-JARVIS Voice Input: Low-Latency Sounddevice Stream with Energy-Based Silence Detection,
-Digital Signal Processing (Butterworth Bandpass Filter), and Polymorphic Speech-to-Text
-Architecture (Groq Whisper Large v3 Turbo with Google Web Speech fallback).
-Adheres strictly to C++ OOP abstraction patterns.
-"""
 import abc
 import io
 import os
@@ -27,9 +21,6 @@ from jarvis.config.settings import (
 load_dotenv()
 
 
-# ============================================================================
-# C++ OOP ARCHITECTURE: AUDIO FILTER & AGC SUBSYSTEM
-# ============================================================================
 
 class IAudioFilter(abc.ABC):
     """Pure virtual interface for digital audio signal processing filters."""
@@ -129,9 +120,6 @@ class IdentityAudioFilter(IAudioFilter):
         return audio_data
 
 
-# ============================================================================
-# C++ OOP ARCHITECTURE: SPEECH-TO-TEXT SUBSYSTEM
-# ============================================================================
 
 class ISpeechRecognizer(abc.ABC):
     """Pure virtual interface for Speech-to-Text recognition engines."""
@@ -281,9 +269,6 @@ class CompositeSpeechRecognizer(ISpeechRecognizer):
         return self._secondary.transcribe(pcm_bytes, sample_rate)
 
 
-# ============================================================================
-# C++ OOP ARCHITECTURE: VOICE INPUT FACADE
-# ============================================================================
 
 class VoiceInput:
     """

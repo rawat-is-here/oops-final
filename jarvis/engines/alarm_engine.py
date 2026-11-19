@@ -1,11 +1,3 @@
-"""
-JARVIS / R-CHER Alarm & Timer Engine:
-Full Windows system-level integration with:
-1. Windows Task Scheduler (schtasks.exe) for persistent OS alarms.
-2. Native Windows 10/11 Toast Notification Banners in Action Center.
-3. Windows Clock App integration (ms-clock:).
-4. Audio chimes, SAPI voice alerts, and asynchronous timers.
-"""
 import os
 import re
 import time
@@ -18,8 +10,8 @@ try:
 except ImportError:
     winsound = None
 
-from jarvis.config.security_policy import security_manager, PermissionLevel
-from jarvis.memory.audit_logger import audit_logger
+from jarvis.config.security import security_manager, PermissionLevel
+from jarvis.memory.activity_logger import audit_logger
 from jarvis.perception.voice_output import voice_output
 
 class AlarmEngine:
@@ -379,9 +371,7 @@ $voice.Speak('{message}')
         except Exception as e:
             return False, f"Could not launch Windows Clock: {e}"
 
-    # -------------------------------------------------------------
     # Internal Asynchronous Workers
-    # -------------------------------------------------------------
     def _alarm_worker(self, item_id: str, target_dt: datetime.datetime, display_time: str, label: str):
         target_timestamp = target_dt.timestamp()
         while time.time() < target_timestamp:

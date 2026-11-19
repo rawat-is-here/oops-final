@@ -1,20 +1,3 @@
-"""
-JARVIS Telemetry & Hardware Cognition Engine.
-Follows C++ Object-Oriented Programming (OOP) Architecture:
-  - Abstract Base Class: TelemetryProbeBase (ITelemetryProbe)
-  - Polymorphic Concrete Probes:
-      * GpuTelemetryProbe     (Windows WMI / CIM / DXGI video controller inspection)
-      * CpuTelemetryProbe     (psutil multi-core, load & frequency inspection)
-      * MemoryTelemetryProbe  (psutil virtual memory & swap allocation)
-      * StorageTelemetryProbe (Volume inspection across C:, D:, E:)
-      * BatteryTelemetryProbe (Charge levels, AC state & discharge telemetry)
-      * ProcessTelemetryProbe (Process counts, top resource consumers & active windows)
-      * NetworkTelemetryProbe (Interface adapters, IP addresses & throughput)
-  - TelemetryProbeRegistry   (Composition, probe lifecycle & telemetry aggregation)
-  - TelemetryIntentResolver  (Cognitive semantic intent resolution - single/composite/overview)
-  - CognitiveTelemetrySynthesizer (Dynamic focused/composite natural language synthesis)
-  - TelemetryEngine          (Unified facade adhering to Single Responsibility)
-"""
 from abc import ABC, abstractmethod
 from enum import Enum
 import os
@@ -22,9 +5,6 @@ import psutil
 import time
 from typing import Any
 
-# =====================================================================
-# 1. ENUMS & DATA STRUCTURES (C++ Strong Typing)
-# =====================================================================
 class TelemetryCategory(str, Enum):
     GPU = "gpu"
     CPU = "cpu"
@@ -35,10 +15,6 @@ class TelemetryCategory(str, Enum):
     NETWORK = "network"
     OVERVIEW = "overview"
 
-
-# =====================================================================
-# 2. ABSTRACT BASE CLASS: TelemetryProbeBase (ITelemetryProbe)
-# =====================================================================
 class TelemetryProbeBase(ABC):
     """
     Abstract Base Class for all hardware and system telemetry probes.
@@ -83,10 +59,7 @@ class TelemetryProbeBase(ABC):
         """Pure virtual method: synthesizes a concise one-line snippet for executive overview."""
         pass
 
-
-# =====================================================================
 # 3. CONCRETE PROBES (Polymorphic Implementations)
-# =====================================================================
 class GpuTelemetryProbe(TelemetryProbeBase):
     """
     Windows Native GPU Telemetry Probe.
@@ -184,7 +157,6 @@ class GpuTelemetryProbe(TelemetryProbeBase):
         ram_part = f" ({primary['ram_gb']}GB)" if primary["ram_gb"] > 0 else ""
         return f"GPU: {primary['name']}{ram_part} [{primary['status']}]"
 
-
 class CpuTelemetryProbe(TelemetryProbeBase):
     """CPU load, physical core count, logical threads, and frequency inspection."""
     def __init__(self):
@@ -230,7 +202,6 @@ class CpuTelemetryProbe(TelemetryProbeBase):
         metrics = self.probe()
         return f"CPU: {metrics['total_percent']}%"
 
-
 class MemoryTelemetryProbe(TelemetryProbeBase):
     """System RAM & Virtual Memory allocation telemetry."""
     def __init__(self):
@@ -270,7 +241,6 @@ class MemoryTelemetryProbe(TelemetryProbeBase):
     def format_compact(self) -> str:
         metrics = self.probe()
         return f"RAM: {metrics['percent']}% ({metrics['used_gb']}/{metrics['total_gb']}GB)"
-
 
 class StorageTelemetryProbe(TelemetryProbeBase):
     """Storage drive partitions (C:, D:, E:) capacity and free space inspection."""
@@ -315,7 +285,6 @@ class StorageTelemetryProbe(TelemetryProbeBase):
             return "Storage: N/A"
         c_vol = next((v for v in volumes if "c:" in v["drive"].lower()), volumes[0])
         return f"Storage: {c_vol['drive']} {c_vol['free_gb']}GB free ({c_vol['percent']}%)"
-
 
 class BatteryTelemetryProbe(TelemetryProbeBase):
     """Battery state, AC charging status, and remaining runtime inspection."""
@@ -365,7 +334,6 @@ class BatteryTelemetryProbe(TelemetryProbeBase):
         status = "charging" if metrics["plugged"] else "discharging"
         return f"Battery: {metrics['percent']}% ({status})"
 
-
 class ProcessTelemetryProbe(TelemetryProbeBase):
     """Process counts, top resource consumers, and open window telemetry."""
     def __init__(self):
@@ -405,7 +373,6 @@ class ProcessTelemetryProbe(TelemetryProbeBase):
         metrics = self.probe()
         return f"Tasks: {metrics['total_tasks']} ({metrics['open_windows']} windows)"
 
-
 class NetworkTelemetryProbe(TelemetryProbeBase):
     """Network interfaces, throughput, and connectivity telemetry."""
     def __init__(self):
@@ -442,10 +409,7 @@ class NetworkTelemetryProbe(TelemetryProbeBase):
         metrics = self.probe()
         return f"Net: {metrics['bytes_recv_mb']}MB in / {metrics['bytes_sent_mb']}MB out"
 
-
-# =====================================================================
 # 4. TELEMETRY PROBE REGISTRY (Composition & Registry Pattern)
-# =====================================================================
 class TelemetryProbeRegistry:
     """
     Central registry for telemetry probes.
@@ -473,10 +437,7 @@ class TelemetryProbeRegistry:
     def probe_all(self, force: bool = False) -> dict[TelemetryCategory, dict[str, Any]]:
         return {cat: p.probe(force=force) for cat, p in self._probes.items()}
 
-
-# =====================================================================
 # 5. COGNITIVE INTENT RESOLVER (Query Intent Understanding)
-# =====================================================================
 class TelemetryIntentResolver:
     """
     Cognitive resolver that parses natural language instructions and extracts
@@ -557,10 +518,7 @@ class TelemetryIntentResolver:
 
         return matches
 
-
-# =====================================================================
 # 6. COGNITIVE SYNTHESIZER (Dynamic Contextual Synthesis)
-# =====================================================================
 class CognitiveTelemetrySynthesizer:
     """
     Synthesizes intelligent, human-like spoken responses adhering strictly
@@ -615,10 +573,7 @@ class CognitiveTelemetrySynthesizer:
             f"{batt_compact}, with {proc_compact}. All subsystems nominal, sir."
         )
 
-
-# =====================================================================
 # 7. UNIFIED TELEMETRY ENGINE FACADE
-# =====================================================================
 class TelemetryEngine:
     """
     Unified High-Level Interface for System Telemetry.
@@ -654,6 +609,7 @@ class TelemetryEngine:
             return probe.probe() if probe else {}
         return self._registry.probe_all()
 
-
 # Singleton Instance
 telemetry_engine = TelemetryEngine()
+system_stats = telemetry_engine
+SystemStatsEngine = TelemetryEngine

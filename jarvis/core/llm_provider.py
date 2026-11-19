@@ -1,27 +1,16 @@
-"""
-JARVIS Pluggable LLM Provider Layer:
-Supports Groq, Google Gemini, OpenAI-compatible local endpoints, and Offline Rule-Based Fallback.
-Allows swapping AI models without modifying application business logic.
-"""
 import os
 from abc import ABC, abstractmethod
 from dotenv import load_dotenv
 from jarvis.config.settings import WORKSPACE_DIR
 
-# Load environment variables from .env
 load_dotenv(WORKSPACE_DIR / ".env")
 
 class BaseLLMProvider(ABC):
     @abstractmethod
     def generate(self, prompt: str, system_prompt: str = "", max_tokens: int = 512, temperature: float = 0.7) -> str:
-        """Generate a text response given a prompt and system instruction."""
         pass
 
 class LocalQwenGGUFProvider(BaseLLMProvider):
-    """
-    Direct on-device inference using the local Qwen GGUF model located in the workspace.
-    Completely private, offline, with zero external latency.
-    """
     _instance = None
     _llm = None
 
@@ -161,7 +150,6 @@ class LLMManager:
         return self._provider
 
     def _auto_select_provider(self) -> BaseLLMProvider:
-        # 1. High-Performance Groq Cloud (Primary when API key present)
         groq_key = os.environ.get("GROQ_API_KEY", "")
         if groq_key:
             try:
@@ -169,9 +157,8 @@ class LLMManager:
                 if groq_p.is_ready():
                     return groq_p
             except Exception as e:
-                print(f"[LLMManager Groq Select Error] {e}")
+                print(f"[LLMManager Groq Error] {e}")
 
-        # 2. Google Gemini
         if os.environ.get("GEMINI_API_KEY"):
             try:
                 gemini_p = GeminiProvider()
@@ -180,7 +167,6 @@ class LLMManager:
             except Exception:
                 pass
 
-        # 3. Local GGUF Model (Fallback)
         try:
             local_qwen = LocalQwenGGUFProvider()
             if local_qwen.is_ready():

@@ -1,39 +1,20 @@
-"""
-JARVIS / R-CHER Cognitive Task Planner.
-Powered entirely by LLM dynamic reasoning and agentic decomposition.
-Zero hardcoded regex tollbooths.
-"""
 import re
 from jarvis.core.llm_provider import llm_manager
-from jarvis.core.fast_intent_matcher import fast_intent_matcher
+from jarvis.core.quick_commands import fast_intent_matcher
 
 class Planner:
     def decompose(self, instruction: str) -> list[dict]:
-        """
-        Decomposes natural language instruction into an executable plan of action dictionaries.
-        The LLM is the SOLE COGNITIVE LAYER: It reasons over instructions dynamically,
-        understands multi-turn conversation context, and maps intents to tool actions or self-evolution.
-        """
         text = instruction.strip()
         if not text:
             return []
 
-        # =============================================================
-        # 1. TIER 0: SUB-MILLISECOND FAST-PATH INTENT MATCHER (<0.1ms)
-        # Matches 800+ deterministic single-intent and setting commands offline.
-        # Eliminates 1.5-3.5s cloud LLM roundtrip latency for standard commands!
-        # =============================================================
         fast_plan = fast_intent_matcher.match(text)
         if fast_plan is not None:
             return fast_plan
 
-        # =============================================================
-        # 2. TIER 1: ONLINE COGNITIVE LLM (Compound, Reasoning, Complex)
-        # =============================================================
         try:
             llm_plan = llm_manager.decompose_instruction(text)
             if isinstance(llm_plan, list):
-                # Guard: ensure no alarm task slips into blocking self-solve
                 for step in llm_plan:
                     if step.get("action") == "self_solve_task":
                         task_text = str(step.get("task", "")).lower()
@@ -54,22 +35,14 @@ class Planner:
                             "registry", "uptime", "boot", "process", "specs", "thread", "connection", "wifi",
                             "bluetooth", "version", "build", "whoami", "user", "ping"
                         )):
-                            # Divert unhandled system/hardware tasks to dynamic PowerShell synthesizer
                             step.update({"action": "powershell_dynamic", "task": text, "label": f"PowerShell: {text}"})
                 return llm_plan
         except Exception as e:
-            print(f"[Planner Cognitive Engine Offline: {e}]")
+            print(f"[Planner Offline: {e}]")
 
-        # =============================================================
-        # 2. EMERGENCY OFFLINE FALLBACK (Only if LLM is offline/unreachable)
-        # =============================================================
         return self._offline_fallback_planner(text)
 
     def _offline_fallback_planner(self, text: str) -> list[dict]:
-        """
-        Comprehensive rule-based fallback when no internet/model is reachable.
-        Guarantees basic hardware, file, media, and alarm functions remain usable offline.
-        """
         t_low = text.lower().strip()
         if "alarm" in t_low or "wake me up" in t_low:
             if any(w in t_low for w in ("cancel", "stop", "remove", "delete")):
@@ -97,8 +70,6 @@ class Planner:
             if sec:
                 return [{"action": "set_timer", "duration": sec, "label": f"Set timer for {sec}s"}]
 
-        # Telemetry & Hardware status fast paths (GPU, CPU, RAM, Storage, Battery, System Telemetry)
-        # Uses word boundaries (\b) to avoid false collisions (e.g. "ram" in "telegram" or "whats" in "whatsapp")
         _telem_targets = r'\b(?:gpu|graphics card|video controller|vram|display adapter|cpu|processor|compute load|ram|memory usage|virtual memory|disk space|storage space|storage status|free space|system telemetry|system status|telemetry status|system health|diagnostics|overall system|hardware status)\b'
         _telem_triggers = r'\b(?:status|whats|what is|how is|how are|check|usage|load|telemetry|health|doing|holding|overloaded|running|diagnostic|diagnostics)\b'
         if re.search(_telem_targets, t_low, re.I) and re.search(_telem_triggers, t_low, re.I):
@@ -131,7 +102,6 @@ class Planner:
                 target_app = target_app.replace(kw, "").strip()
             return [{"action": "maximize_app", "target": target_app or "current", "label": f"Maximize {target_app or 'window'}"}]
 
-        # Fast path for web browsing, internet roaming, and downloads
         if any(w in t_low for w in ("roam internet", "roam web", "browse internet", "roam the web", "explore the web", "roam the internet")):
             tgt = t_low
             for kw in ("roam internet about", "roam internet", "roam web about", "roam web", "browse internet about", "browse internet", "roam the web about", "roam the web", "explore the web for", "explore the web", "roam the internet about", "roam the internet", "please"):
@@ -139,7 +109,6 @@ class Planner:
             return [{"action": "browser_roam", "target": tgt or "current topic", "label": f"Roam internet about {tgt or 'topic'}"}]
 
         if any(w in t_low for w in ("download file", "download from", "download url", "download content")):
-            # Check for direct URL
             url_match = re.search(r'https?://[^\s<>"]+', text)
             if url_match:
                 return [{"action": "download_file", "url": url_match.group(0), "label": f"Download file from {url_match.group(0)}"}]
@@ -181,7 +150,6 @@ class Planner:
         if t_low in ("reload page", "refresh page", "refresh browser", "reload browser"):
             return [{"action": "browser_navigate", "command": "refresh", "label": "Refresh page"}]
 
-        # Fast path for anaphoric file references ("open that file", "open that pdf file then", "open that pdf", "open it", "open that document")
         if any(w in t_low for w in (
             "open that file", "open that pdf", "open that document", "open that image", "open that video",
             "open that movie", "open that song", "open that one", "open it", "open that",
@@ -191,7 +159,6 @@ class Planner:
         )) or (t_low.startswith("open ") and any(w in t_low for w in ("that", "this", "it")) and not any(w in t_low for w in ("app", "window", "folder", "directory", "browser", "chrome", "edge", "clock"))):
             return [{"action": "open_file", "target": t_low, "label": "Open referenced file"}]
 
-        # Fast path for opening media, images, photos, videos, and documents
         if any(w in t_low for w in ("open file", "open image", "open photo", "open picture", "open music", "open song", "open audio", "open video", "open track", "show image", "show photo", "view image")):
             tgt = t_low
             for kw in ("open file", "open image", "open photo", "open picture", "open music", "open song", "open audio", "open video", "open track", "show image", "show photo", "view image", "open", "show", "view", "the", "please"):
@@ -206,7 +173,6 @@ class Planner:
                         clean_w = w.strip("'\"")
                         return [{"action": "open_file", "target": clean_w, "label": f"Open {clean_w}"}]
 
-        # Fast path for opening folders & drives
         if any(w in t_low for w in (
             "open folder", "open directory", "launch folder", "explore folder",
             "open the folder", "open the directory", "open d drive", "open e drive",
@@ -227,8 +193,6 @@ class Planner:
                     fld = ""
             return [{"action": "open_folder", "target": fld or "desktop", "label": f"Open folder {fld or 'desktop'}"}]
 
-        # ── NEW: File Navigation Fast Paths (OOP C++ hierarchy) ──────────────
-        # Check if there are files of specific type in a folder (e.g. "is there any pdf file in downloads folder", "recheck again if there is a pdf file in the download folder")
         is_file_inquiry = (
             not any(w in t_low for w in ("how many", "count ", "how many files", "how many items", "how many movies")) and
             any(w in t_low for w in (
@@ -251,7 +215,6 @@ class Planner:
             folder = "downloads" if "download" in t_low else ("desktop" if "desktop" in t_low else ("documents" if "document" in t_low else "desktop"))
             return [{"action": "list_files_in_folder", "folder": folder, "ext": ext, "label": f"Check {ext or 'files'} in {folder}"}]
 
-        # list_directory & folder queries (e.g. "on one drive desktop there is a movies folder tell how many movies are there")
         if any(w in t_low for w in (
             "list files in", "list directory", "show files in", "what files are in",
             "show directory", "files in my", "files on my", "what's in", "what is in",
@@ -282,12 +245,10 @@ class Planner:
                     folder = folder.replace(kw, "").strip()
             return [{"action": "list_directory", "folder": folder or "desktop", "label": f"List files in {folder or 'desktop'}"}]
 
-        # get_recent_files
         if any(w in t_low for w in ("recent files", "latest files", "recently modified", "recently created",
                                      "last modified files", "newest files")):
             return [{"action": "get_recent_files", "n": 10, "label": "Get 10 most recent files"}]
 
-        # get_file_tree
         if any(w in t_low for w in ("folder tree", "file tree", "folder structure", "directory tree",
                                      "show structure", "show tree")):
             folder = t_low
@@ -296,7 +257,6 @@ class Planner:
                 folder = folder.replace(kw, "").strip()
             return [{"action": "get_file_tree", "folder": folder or "workspace", "depth": 2, "label": f"Show folder tree of {folder or 'workspace'}"}]
 
-        # get_file_metadata / file info
         if any(w in t_low for w in ("file info", "file details", "file metadata", "metadata of", "details of",
                                      "info about file", "properties of")):
             tgt = t_low
@@ -305,14 +265,12 @@ class Planner:
                 tgt = tgt.replace(kw, "").strip()
             return [{"action": "get_file_metadata", "target": tgt, "label": f"File metadata for {tgt}"}]
 
-        # copy_file
         if any(w in t_low for w in ("copy file", "copy the file", "duplicate file")):
             tgt = t_low
             for kw in ("copy file", "copy the file", "duplicate file", "please"):
                 tgt = tgt.replace(kw, "").strip()
             return [{"action": "copy_file", "target": tgt, "label": f"Copy file {tgt}"}]
 
-        # move_file / rename_file
         if any(w in t_low for w in ("move file", "move the file")):
             tgt = t_low
             for kw in ("move file", "move the file", "please"):
@@ -325,7 +283,6 @@ class Planner:
                 tgt = tgt.replace(kw, "").strip()
             return [{"action": "rename_file", "target": tgt, "label": f"Rename file {tgt}"}]
 
-        # delete_file
         if any(w in t_low for w in ("delete file", "remove file", "delete the file", "trash the file")):
             tgt = t_low
             for kw in ("delete file", "remove file", "delete the file", "trash the file", "please"):
@@ -335,10 +292,6 @@ class Planner:
         return self._minimal_offline_fallback(text)
 
     def _minimal_offline_fallback(self, instruction: str) -> list[dict]:
-        """
-        Barebones emergency offline fallback when no internet/model is reachable.
-        Only covers basic system actions (volume, mute, emergency app launch).
-        """
         text = instruction.lower().strip()
         plan = []
 
@@ -362,14 +315,12 @@ class Planner:
         if any(w in text for w in ("close window", "app band karo", "window band karo", "band karo")):
             return [{"action": "close_app", "target": "current", "label": "Close window (offline)"}]
 
-        # Check for system/network/powershell/hardware queries in offline fallback
         if any(w in text for w in (
             "port", "connection", "usb", "ip", "gateway", "dns", "uptime", "boot",
             "process", "service", "hardware", "powershell", "version", "wifi", "network"
         )):
             return [{"action": "powershell_dynamic", "task": instruction, "label": f"PowerShell: {instruction}"}]
 
-        # If offline and unable to plan, hand over to self-solve / local execution
         return plan
 
 planner = Planner()

@@ -1,8 +1,3 @@
-"""
-JARVIS Communication Engine: Multi-Platform Messaging & Email Automation.
-Supports WhatsApp Desktop/Web, Telegram Desktop/Web, and Gmail Web/System Mail Compose.
-Provides Human-in-the-Loop draft review before sending.
-"""
 import os
 import re
 import time
@@ -11,8 +6,8 @@ import ctypes.wintypes
 import subprocess
 import urllib.parse
 import win32process
-from jarvis.config.security_policy import security_manager, PermissionLevel
-from jarvis.memory.audit_logger import audit_logger
+from jarvis.config.security import security_manager, PermissionLevel
+from jarvis.memory.activity_logger import audit_logger
 from jarvis.memory.memory_manager import memory_manager
 from jarvis.engines.os_engine import os_engine
 from jarvis.engines.input_engine import input_engine
@@ -21,9 +16,7 @@ class CommunicationEngine:
     def __init__(self):
         self.last_draft = {}
 
-    # -------------------------------------------------------------
     # 1. Email Composition & Review
-    # -------------------------------------------------------------
     def draft_email(self, recipient: str, subject: str = "", body: str = "", open_composer: bool = True) -> tuple[bool, str]:
         """
         Drafts an email, formats subject and body, and presents it to the user.
@@ -93,9 +86,7 @@ class CommunicationEngine:
 
         return True, f"Drafted email to {to_addr} with subject '{subj}'."
 
-    # -------------------------------------------------------------
     # 2. WhatsApp Messaging
-    # -------------------------------------------------------------
     def send_whatsapp(self, contact: str, message: str = "", auto_send: bool = False) -> tuple[bool, str]:
         """
         Automates WhatsApp Desktop:
@@ -167,9 +158,7 @@ class CommunicationEngine:
             audit_logger.log("send_whatsapp", PermissionLevel.NORMAL_CONTROL, "ERROR", clean_contact, str(e))
             return False, f"Could not automate WhatsApp: {e}"
 
-    # -------------------------------------------------------------
     # 2b. WhatsApp Voice & Video Calling
-    # -------------------------------------------------------------
     def call_whatsapp(self, contact: str, video: bool = False) -> tuple[bool, str]:
         """
         Automates WhatsApp Desktop Calling:
@@ -284,7 +273,7 @@ class CommunicationEngine:
 
             # 6. Find and click the call button via UI Tree Engine
             call_triggered = False
-            from jarvis.engines.ui_tree_engine import ui_tree_engine
+            from jarvis.engines.screen_control import ui_tree_engine
             btn_names = (
                 ["Video call", "Video Call", "Start video call"]
                 if video else
@@ -364,9 +353,7 @@ class CommunicationEngine:
             audit_logger.log("call_whatsapp", PermissionLevel.NORMAL_CONTROL, "ERROR", clean_contact, str(e))
             return False, f"Could not initiate WhatsApp call to {clean_contact}: {e}"
 
-    # -------------------------------------------------------------
     # 3. Telegram Messaging
-    # -------------------------------------------------------------
     def send_telegram(self, contact: str, message: str = "", auto_send: bool = False) -> tuple[bool, str]:
         """
         Automates Telegram Desktop:
@@ -435,13 +422,13 @@ class CommunicationEngine:
             audit_logger.log("send_telegram", PermissionLevel.NORMAL_CONTROL, "ERROR", clean_contact, str(e))
             return False, f"Could not automate Telegram: {e}"
 
-    # -------------------------------------------------------------
     # Unified Messaging Router
-    # -------------------------------------------------------------
     def send_chat_message(self, platform: str, contact: str, message: str, auto_send: bool = False) -> tuple[bool, str]:
         plat = platform.lower().strip()
         if "tele" in plat:
             return self.send_telegram(contact, message, auto_send=auto_send)
         return self.send_whatsapp(contact, message, auto_send=auto_send)
 
-comm_engine = CommunicationEngine()
+messaging_engine = CommunicationEngine()
+comm_engine = messaging_engine
+MessagingEngine = CommunicationEngine
