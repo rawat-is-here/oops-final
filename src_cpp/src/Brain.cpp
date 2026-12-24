@@ -29,12 +29,9 @@ static std::string trim(const std::string& str) {
 }
 
 Brain::Brain() : groqModel_("llama-3.3-70b-versatile") {
-    // Read GROQ_API_KEY from environment or defaults
     char* envKey = getenv("GROQ_API_KEY");
     if (envKey) {
         groqApiKey_ = envKey;
-    } else {
-        groqApiKey_ = "REMOVED_GROQ_API_KEY";
     }
 }
 

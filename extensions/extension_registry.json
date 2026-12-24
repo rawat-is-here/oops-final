@@ -59,5 +59,57 @@
     "created_at": "2026-11-19T23:52:11.705272",
     "times_used": 2,
     "last_used": "2026-11-19T23:53:23.314577"
+  },
+  "auto_close_yourself.py": {
+    "task": "close yourself",
+    "created_at": "2026-11-20T01:22:36.892678",
+    "times_used": 1
+  },
+  "auto_open_hakathons_folder_in_e_dri.py": {
+    "task": "open hakathons folder in E drive",
+    "created_at": "2026-11-20T01:22:39.293923",
+    "times_used": 1
+  },
+  "auto_archer_play_lecture_8.py": {
+    "task": "archer play lecture 8",
+    "created_at": "2026-11-20T10:55:56.836131",
+    "times_used": 1
+  },
+  "auto_open_movie__spoiler_on_desktop.py": {
+    "task": "open movie, spoiler on desktop",
+    "created_at": "2026-11-20T11:23:57.669087",
+    "times_used": 3,
+    "last_used": "2026-11-20T11:28:16.218173"
+  },
+  "auto_cut_the_call.py": {
+    "task": "cut the call",
+    "created_at": "2026-11-20T11:37:25.243772",
+    "times_used": 1
+  },
+  "auto_end_the_current_whatsapp_call.py": {
+    "task": "end the current whatsapp call",
+    "created_at": "2026-11-20T11:40:31.938533",
+    "times_used": 1
+  },
+  "auto_click_send.py": {
+    "task": "click send",
+    "created_at": "2026-11-20T11:40:41.564203",
+    "times_used": 1
+  },
+  "auto_close_vs_cod.py": {
+    "task": "close VS cod",
+    "created_at": "2026-11-20T11:47:11.464230",
+    "times_used": 4,
+    "last_used": "2026-11-20T13:06:19.936917"
+  },
+  "auto_close_file_explorer.py": {
+    "task": "close file explorer",
+    "created_at": "2026-11-20T11:47:36.617076",
+    "times_used": 1
+  },
+  "auto_api_int_jarvis.py": {
+    "task": "api int jarvis",
+    "created_at": "2026-11-20T11:59:46.607381",
+    "times_used": 1
   }
 }

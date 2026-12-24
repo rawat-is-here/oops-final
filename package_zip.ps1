@@ -27,10 +27,17 @@ $tempFolder = Join-Path $env:TEMP "rcher_pkg_$(Get-Random)"
 New-Item -ItemType Directory -Path $tempFolder | Out-Null
 
 try {
-    # Copy files excluding .venv, .git, *.zip, etc.
-    Get-ChildItem -Path $ScriptDir -Exclude ".venv", ".git", "*.zip" | ForEach-Object {
+    # Copy files excluding .venv, .git, *.zip, .env, Conversations, etc.
+    Get-ChildItem -Path $ScriptDir -Exclude ".venv", ".git", "*.zip", ".env", "Conversations" | ForEach-Object {
         Copy-Item -Path $_.FullName -Destination $tempFolder -Recurse -Force
     }
+    # Strip runtime user data (Chrome profile, SQLite DBs) and intermediate build objects
+    $stagedData = Join-Path $tempFolder "jarvis\data"
+    if (Test-Path $stagedData) {
+        Remove-Item -Path $stagedData -Recurse -Force
+        New-Item -ItemType Directory -Path $stagedData | Out-Null
+    }
+    Get-ChildItem -Path $tempFolder -Recurse -Filter "*.o" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
 
     [System.IO.Compression.ZipFile]::CreateFromDirectory($tempFolder, $ZipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
     # Also update repository copy for git

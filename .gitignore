@@ -2,8 +2,12 @@
 *.db
 *.db-wal
 *.db-shm
+jarvis/data/
 jarvis/data/chrome_user_data/
 jarvis/data/*.db
+Conversations/
+*.zip
+src_cpp/src/*.o
 __pycache__/
 *.pyc
 .pytest_cache/
